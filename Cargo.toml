@@ -1,0 +1,16 @@
+[package]
+name = "notes-sheets"
+version = "0.1.0"
+edition = "2024"
+description = "An Apple Notes–inspired native spreadsheet app built with Rune."
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "9dea0fb32014f93b4d45786fd4b1b00dd6d608e1" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

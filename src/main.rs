@@ -1,0 +1,173 @@
+#![forbid(unsafe_code)]
+
+mod formula;
+mod icons;
+mod model;
+mod qfx;
+mod samples;
+mod state;
+mod ui;
+
+use formula::CellPos;
+use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx};
+use state::{AppState, PopoverKind};
+
+fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if tx.text_focused() {
+        return false;
+    }
+
+    // Cmd/Ctrl shortcuts
+    if ev.mods.cmd {
+        match &ev.key {
+            Key::Command(c) if *c == 'b' => { s.toggle_bold(); return true; }
+            Key::Command(c) if *c == 'i' => { s.toggle_italic(); return true; }
+            Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
+            Key::Command(c) if *c == 'c' => { s.copy_active(); return true; }
+            Key::Command(c) if *c == 'v' => { s.paste_active(); return true; }
+            Key::Command(c) if *c == 'z' => {
+                if ev.mods.shift { s.redo(); } else { s.undo(); }
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    let shift = ev.mods.shift;
+    match &ev.key {
+        Key::Escape => {
+            if s.show_templates_modal {
+                s.close_templates_modal();
+                return true;
+            }
+            if s.show_new_folder_modal {
+                s.close_new_folder_modal();
+                return true;
+            }
+            if s.popover != PopoverKind::None {
+                s.popover = PopoverKind::None;
+                return true;
+            }
+            false
+        }
+        Key::Left => { s.move_active(-1, 0, shift); true }
+        Key::Right => { s.move_active(1, 0, shift); true }
+        Key::Up => { s.move_active(0, -1, shift); true }
+        Key::Down => { s.move_active(0, 1, shift); true }
+        Key::Tab => {
+            s.move_active(if shift { -1 } else { 1 }, 0, false);
+            true
+        }
+        Key::Enter => {
+            s.editing_cell = true;
+            tx.focus("formula-input", false);
+            true
+        }
+        Key::Backspace | Key::Delete => {
+            s.clear_selected();
+            true
+        }
+        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => {
+            if !t.is_empty() && t.chars().all(|c| !c.is_control()) {
+                s.formula_edit = TextEdit::new(t.clone());
+                s.editing_cell = true;
+                tx.focus("formula-input", false);
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn scene_lisbon(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.select_cell(CellPos::new(0, 0), false);
+}
+
+fn scene_budget(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.select_cell(CellPos::new(2, 7), false);
+}
+
+fn scene_formula(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.select_cell(CellPos::new(3, 8), false);
+    s.editing_cell = true;
+}
+
+fn scene_charts(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.show_charts = true;
+}
+
+fn scene_biweekly(s: &mut AppState) {
+    *s = AppState::with_samples();
+    let id = s.workbook.next_id;
+    s.workbook.next_id += 1;
+    let sheet = samples::biweekly_budget(id);
+    s.workbook.sheets.insert(0, sheet);
+    s.workbook.active_id = id;
+    s.show_charts = true;
+    s.sync_editors_from_active();
+}
+
+fn scene_checkbook(s: &mut AppState) {
+    *s = AppState::with_samples();
+    let id = s.workbook.next_id;
+    s.workbook.next_id += 1;
+    let sheet = samples::checkbook_register(id);
+    s.workbook.sheets.insert(0, sheet);
+    s.workbook.active_id = id;
+    s.show_charts = true;
+    s.sync_editors_from_active();
+}
+
+fn scene_template_edit(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.edit_template(1);
+}
+
+fn scene_templates(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.show_templates_modal = true;
+}
+
+fn scene_new_folder(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.show_new_folder_modal = true;
+    s.new_folder_name = TextEdit::new("New Folder");
+}
+
+fn scene_range(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.active = CellPos::new(3, 1);
+    s.sel_end = CellPos::new(3, 7);
+    s.formula_edit = TextEdit::new(s.workbook.active().get_raw(s.active).to_string());
+}
+
+fn main() {
+    rune::prewarm_gpu();
+    rune::run(AppSpec::<AppState> {
+        min_size: Some((760.0, 480.0)),
+        scenes: &[
+            ("lisbon", scene_lisbon),
+            ("budget", scene_budget),
+            ("formula", scene_formula),
+            ("range", scene_range),
+            ("new-folder", scene_new_folder),
+            ("templates", scene_templates),
+            ("template-edit", scene_template_edit),
+            ("checkbook", scene_checkbook),
+            ("biweekly", scene_biweekly),
+            ("charts", scene_charts),
+        ],
+        on_key: Some(handle_key),
+        ..AppSpec::new("Notes Sheets", (1080.0, 700.0), AppState::default, ui::view)
+    });
+}

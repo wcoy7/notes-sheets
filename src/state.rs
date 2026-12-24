@@ -2,7 +2,9 @@ use crate::formula::{CellPos, extract_refs, shift_formula_refs};
 use crate::model::{CellStyle, ChartKind, ChartSpec, CustomTemplate, HAlign, NumberFormat, Workbook};
 use crate::qfx::{guess_category, parse_qfx};
 use crate::samples::default_workbook;
+use crate::sync::{self, Msg as SyncMsg, Snapshot as SyncSnapshot, SyncConfig, SyncEvent, SyncHandle, To as SyncTo};
 use rune::{TextEdit, Tx};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopoverKind {
@@ -12,6 +14,7 @@ pub enum PopoverKind {
     FillColor,
     FunctionsMenu,
     MoreMenu,
+    SyncMenu,
 }
 
 pub struct AppState {
@@ -37,6 +40,10 @@ pub struct AppState {
     pub redo_stack: Vec<Workbook>,
     pub clipboard: Option<(String, CellStyle, CellPos)>,
     pub status_toast: Option<String>,
+    pub sync_config: SyncConfig,
+    pub sync_trouble: Option<String>,
+    pub sync_drives: Vec<(String, PathBuf)>,
+    pub sync_handle: Option<SyncHandle>,
 }
 
 impl Default for AppState {
@@ -68,6 +75,10 @@ impl Default for AppState {
             redo_stack: Vec::new(),
             clipboard: None,
             status_toast: None,
+            sync_config: SyncConfig::load(),
+            sync_trouble: None,
+            sync_drives: sync::drives(),
+            sync_handle: None,
         }
     }
 }
@@ -102,7 +113,207 @@ impl AppState {
             redo_stack: Vec::new(),
             clipboard: None,
             status_toast: None,
+            sync_config: SyncConfig::default(),
+            sync_trouble: None,
+            sync_drives: Vec::new(),
+            sync_handle: None,
         }
+    }
+
+    pub fn persist(&self) {
+        self.workbook.save_to_disk();
+        self.notify_sync_saved();
+    }
+
+    pub fn start_sync(&mut self, waker: rune::Waker) {
+        if self.sync_handle.is_some() {
+            return;
+        }
+        let init_snap = self.sync_snapshot();
+        self.sync_handle = Some(sync::start(init_snap, waker));
+    }
+
+    fn sync_snapshot(&self) -> Option<SyncSnapshot> {
+        let dir = self.sync_config.dir.clone()?;
+        Some(SyncSnapshot::from_workbook(
+            &self.workbook,
+            dir,
+            self.sync_config.synced.clone(),
+        ))
+    }
+
+    pub fn notify_sync_saved(&self) {
+        if let Some(handle) = &self.sync_handle {
+            let _ = handle.tx.send(SyncMsg::Saved(self.sync_snapshot()));
+        }
+    }
+
+    pub fn sync_place_label(&self) -> String {
+        self.sync_config
+            .dir
+            .as_deref()
+            .map(sync::place_label)
+            .unwrap_or_else(|| "Local".into())
+    }
+
+    pub fn open_sync_menu(&mut self) {
+        if self.popover == PopoverKind::SyncMenu {
+            self.popover = PopoverKind::None;
+        } else {
+            self.sync_drives = sync::drives();
+            self.popover = PopoverKind::SyncMenu;
+        }
+    }
+
+    pub fn set_sync_folder(&mut self, dir: Option<PathBuf>) {
+        self.sync_trouble = None;
+        self.popover = PopoverKind::None;
+        if dir == self.sync_config.dir {
+            return;
+        }
+        self.sync_config.dir = dir.clone();
+        self.sync_config.synced.clear();
+        self.sync_config.save();
+        self.notify_sync_saved();
+        if let Some(d) = dir {
+            let label = sync::place_label(&d);
+            self.status_toast = Some(format!("Syncing sheets with {label}"));
+            if let Some(handle) = &self.sync_handle {
+                let _ = handle.tx.send(SyncMsg::SyncNow);
+            }
+        } else {
+            self.status_toast = Some("Keeping sheets on this device only".into());
+        }
+    }
+
+    pub fn choose_sync_drive(&mut self, root: PathBuf) {
+        self.popover = PopoverKind::None;
+        if let Some(handle) = &self.sync_handle {
+            let _ = handle.tx.send(SyncMsg::Choose(root));
+        } else if let Ok(target) = sync::settle_on(&root) {
+            self.set_sync_folder(Some(target));
+        }
+    }
+
+    pub fn choose_sync_folder_dialog(&mut self) {
+        self.popover = PopoverKind::None;
+        if let Some(picked) = sync::pick_folder_dialog() {
+            self.choose_sync_drive(picked);
+        }
+    }
+
+    pub fn sync_now(&mut self) {
+        self.popover = PopoverKind::None;
+        if let Some(handle) = &self.sync_handle {
+            let _ = handle.tx.send(SyncMsg::SyncNow);
+        }
+    }
+
+    pub fn open_sync_folder(&mut self) {
+        self.popover = PopoverKind::None;
+        if let Some(dir) = &self.sync_config.dir {
+            sync::open_folder_in_shell(dir);
+        }
+    }
+
+    pub fn poll_sync(&mut self) -> bool {
+        let mut events = Vec::new();
+        if let Some(handle) = &self.sync_handle {
+            while let Ok(ev) = handle.rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        if events.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for ev in events {
+            match ev {
+                SyncEvent::Chosen(Ok(dir)) => {
+                    self.set_sync_folder(Some(dir));
+                    changed = true;
+                }
+                SyncEvent::Chosen(Err(msg)) => {
+                    self.sync_trouble = Some(msg.clone());
+                    self.status_toast = Some(msg);
+                    changed = true;
+                }
+                SyncEvent::Work(work) => {
+                    if self.sync_config.dir.as_ref() != Some(&work.dir) {
+                        continue;
+                    }
+                    let mut applied_any = false;
+                    let mut updated_synced = work.synced;
+                    for ch in work.changes {
+                        let cur_json = self
+                            .workbook
+                            .sheets
+                            .iter()
+                            .find(|s| s.id == ch.id)
+                            .and_then(|s| serde_json::to_string_pretty(s).ok());
+                        // Skip if local state moved on or user is actively editing this sheet
+                        let busy = self.workbook.active_id == ch.id && self.editing_cell;
+                        if cur_json != ch.had || (busy && matches!(ch.to, SyncTo::Remove)) {
+                            continue;
+                        }
+                        match ch.to {
+                            SyncTo::Take(mut sheet) => {
+                                sheet.recalc();
+                                let h = sync::hash_sheet(&sheet);
+                                if let Some(slot) = self.workbook.sheets.iter_mut().find(|s| s.id == ch.id) {
+                                    *slot = sheet;
+                                } else {
+                                    self.workbook.next_id = self.workbook.next_id.max(sheet.id + 1);
+                                    self.workbook.sheets.insert(0, sheet);
+                                }
+                                updated_synced.insert(ch.id, h);
+                                applied_any = true;
+                            }
+                            SyncTo::KeepBoth(mut remote) => {
+                                if let Some(existing) = self.workbook.sheets.iter().find(|s| s.id == ch.id).cloned() {
+                                    let copy_id = self.workbook.next_id;
+                                    self.workbook.next_id += 1;
+                                    let mut local_copy = existing;
+                                    local_copy.id = copy_id;
+                                    local_copy.title = sync::copy_title(&local_copy.title);
+                                    local_copy.recalc();
+                                    self.workbook.sheets.insert(0, local_copy);
+                                }
+                                remote.recalc();
+                                let h = sync::hash_sheet(&remote);
+                                if let Some(slot) = self.workbook.sheets.iter_mut().find(|s| s.id == ch.id) {
+                                    *slot = remote;
+                                } else {
+                                    self.workbook.sheets.insert(0, remote);
+                                }
+                                updated_synced.insert(ch.id, h);
+                                applied_any = true;
+                            }
+                            SyncTo::Remove => {
+                                if self.workbook.sheets.len() > 1 {
+                                    self.workbook.sheets.retain(|s| s.id != ch.id);
+                                    if self.workbook.active_id == ch.id {
+                                        self.workbook.active_id = self.workbook.sheets[0].id;
+                                    }
+                                    updated_synced.remove(&ch.id);
+                                    applied_any = true;
+                                }
+                            }
+                        }
+                    }
+                    self.sync_trouble = work.trouble;
+                    self.sync_config.synced = updated_synced;
+                    self.sync_config.save();
+                    if applied_any {
+                        self.sync_editors_from_active();
+                        self.workbook.save_to_disk();
+                        self.notify_sync_saved();
+                    }
+                    changed = true;
+                }
+            }
+        }
+        changed
     }
 
     pub fn push_undo(&mut self) {
@@ -119,7 +330,7 @@ impl AppState {
             self.workbook = prev;
             self.workbook.recalc_all();
             self.sync_editors_from_active();
-            self.workbook.save_to_disk();
+            self.persist();
         }
     }
 
@@ -129,7 +340,7 @@ impl AppState {
             self.workbook = next;
             self.workbook.recalc_all();
             self.sync_editors_from_active();
-            self.workbook.save_to_disk();
+            self.persist();
         }
     }
 
@@ -144,7 +355,7 @@ impl AppState {
         let t = self.title_edit.text.trim().to_string();
         if !t.is_empty() && t != self.workbook.active().title {
             self.workbook.active_mut().title = t;
-            self.workbook.save_to_disk();
+            self.persist();
         }
     }
 
@@ -155,7 +366,7 @@ impl AppState {
             self.push_undo();
             self.workbook.active_mut().set_raw(self.active, new_raw);
             self.workbook.active_mut().time_label = "Just now".into();
-            self.workbook.save_to_disk();
+            self.persist();
         }
         self.editing_cell = false;
     }
@@ -212,7 +423,7 @@ impl AppState {
         self.sel_end = self.active;
         self.popover = PopoverKind::None;
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn duplicate_active_sheet(&mut self) {
@@ -227,7 +438,7 @@ impl AppState {
         self.workbook.active_id = id;
         self.popover = PopoverKind::None;
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn delete_active_sheet(&mut self) {
@@ -240,7 +451,7 @@ impl AppState {
         self.sel_end = self.active;
         self.popover = PopoverKind::None;
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn open_new_folder_modal(&mut self, tx: &mut Tx) {
@@ -266,7 +477,7 @@ impl AppState {
         let fid = self.workbook.add_folder(name, self.new_folder_smart, filter);
         self.workbook.active_folder = Some(fid);
         self.show_new_folder_modal = false;
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn select_folder(&mut self, folder_id: Option<u64>) {
@@ -298,14 +509,14 @@ impl AppState {
                 self.sync_editors_from_active();
             }
         }
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn move_active_sheet_to_folder(&mut self, folder_id: Option<u64>) {
         self.push_undo();
         self.workbook.active_mut().folder_id = folder_id;
         self.popover = PopoverKind::None;
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn delete_active_folder(&mut self) {
@@ -313,7 +524,7 @@ impl AppState {
             self.push_undo();
             self.workbook.delete_folder(fid);
             self.popover = PopoverKind::None;
-            self.workbook.save_to_disk();
+            self.persist();
         }
     }
 
@@ -374,7 +585,7 @@ impl AppState {
         });
         self.show_charts = true;
         self.popover = PopoverKind::None;
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn cycle_chart_kind(&mut self, idx: usize) {
@@ -382,7 +593,7 @@ impl AppState {
         if let Some(ch) = self.workbook.active_mut().charts.get_mut(idx) {
             ch.kind = ch.kind.next();
         }
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn delete_chart(&mut self, idx: usize) {
@@ -391,7 +602,7 @@ impl AppState {
         if idx < charts.len() {
             charts.remove(idx);
         }
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn new_sheet_from_template(&mut self, tpl_id: u64) {
@@ -426,7 +637,7 @@ impl AppState {
         self.show_charts = !self.workbook.active().charts.is_empty();
         self.popover = PopoverKind::None;
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn edit_template(&mut self, tpl_id: u64) {
@@ -490,7 +701,7 @@ impl AppState {
         self.active = CellPos::new(0, 0);
         self.sel_end = self.active;
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
         if show_toast && !saved_name.is_empty() {
             self.status_toast = Some(format!("Updated template \"{saved_name}\""));
         }
@@ -517,17 +728,17 @@ impl AppState {
         });
         self.popover = PopoverKind::None;
         self.status_toast = Some(format!("Saved \"{name}\" as a template"));
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn delete_template(&mut self, tpl_id: u64) {
         self.workbook.templates.retain(|t| t.id != tpl_id);
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn restore_default_templates(&mut self) {
         self.workbook.restore_default_templates();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn toggle_popover(&mut self, kind: PopoverKind) {
@@ -565,7 +776,7 @@ impl AppState {
             }
         }
         self.workbook.active_mut().recalc();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn toggle_bold(&mut self) {
@@ -626,7 +837,7 @@ impl AppState {
         }
         self.workbook.active_mut().recalc();
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn copy_active(&mut self) {
@@ -650,17 +861,51 @@ impl AppState {
         sheet.set_cell(self.active.col, self.active.row, new_raw, style);
         sheet.recalc();
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
     }
 
     pub fn import_qfx_dialog(&mut self) {
         self.popover = PopoverKind::None;
-        let output = std::process::Command::new("osascript")
-            .args([
-                "-e",
-                r#"POSIX path of (choose file with prompt "Import QFX / OFX Bank Statement")"#,
-            ])
-            .output();
+        let output = {
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                std::process::Command::new("powershell.exe")
+                    .args([
+                        "-NoProfile",
+                        "-Sta",
+                        "-Command",
+                        concat!(
+                            "Add-Type -AssemblyName System.Windows.Forms; ",
+                            "$d = New-Object System.Windows.Forms.OpenFileDialog; ",
+                            "$d.Title = 'Import QFX / OFX Bank Statement'; ",
+                            "$d.Filter = 'QFX / OFX Files (*.qfx;*.ofx)|*.qfx;*.ofx|All Files (*.*)|*.*'; ",
+                            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
+                            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
+                            "Write-Output $d.FileName }"
+                        ),
+                    ])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+            }
+            #[cfg(target_os = "macos")]
+            {
+                std::process::Command::new("osascript")
+                    .args([
+                        "-e",
+                        r#"POSIX path of (choose file with prompt "Import QFX / OFX Bank Statement")"#,
+                    ])
+                    .output()
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    "File dialog not implemented on this OS",
+                ))
+            }
+        };
         let Ok(out) = output else {
             self.status_toast = Some("Could not open file picker".into());
             return;
@@ -809,7 +1054,7 @@ impl AppState {
         self.active = CellPos::new(0, 0);
         self.sel_end = self.active;
         self.sync_editors_from_active();
-        self.workbook.save_to_disk();
+        self.persist();
         self.status_toast = Some(if skipped > 0 {
             format!("Imported {added} transactions from {source_name} (skipped {skipped} duplicates)")
         } else {
@@ -826,10 +1071,23 @@ impl AppState {
             .chars()
             .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
             .collect();
-        if let Some(home) = std::env::var_os("HOME") {
-            let path = std::path::PathBuf::from(home).join("Downloads").join(format!("{safe_name}.csv"));
-            let _ = std::fs::write(&path, csv);
-            self.status_toast = Some(format!("Saved CSV to Downloads/{safe_name}.csv"));
+        let home = if cfg!(target_os = "windows") {
+            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        } else {
+            std::env::var_os("HOME")
+        };
+        if let Some(home) = home {
+            let dir = std::path::PathBuf::from(home).join("Downloads");
+            let _ = std::fs::create_dir_all(&dir);
+            let path = dir.join(format!("{safe_name}.csv"));
+            match std::fs::write(&path, csv) {
+                Ok(()) => {
+                    self.status_toast = Some(format!("Saved CSV to Downloads/{safe_name}.csv"));
+                }
+                Err(e) => {
+                    self.status_toast = Some(format!("Failed to save CSV: {e}"));
+                }
+            }
         }
         self.popover = PopoverKind::None;
     }

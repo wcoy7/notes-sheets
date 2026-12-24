@@ -179,3 +179,9 @@ pub static SCALE: Icon = Icon {
     view: 24.0,
     body: r#"<line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="6" y1="20" x2="18" y2="20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="5" y1="7" x2="19" y2="7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="m5 7-2 6h4ZM19 7l-2 6h4Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
 };
+
+pub static CLOUD: Icon = Icon {
+    name: "ns-cloud",
+    view: 24.0,
+    body: r#"<path d="M6.8 18.5h10.7a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.4 9.1 3.9 3.9 0 0 0 6.8 18.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>"#,
+};

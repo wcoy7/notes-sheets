@@ -707,6 +707,9 @@ impl Parser {
 
 pub trait CellResolver {
     fn get_cell(&mut self, pos: CellPos) -> Value;
+    fn current_cell(&self) -> CellPos {
+        CellPos::new(0, 0)
+    }
 }
 
 pub fn eval_formula(formula: &str, resolver: &mut dyn CellResolver) -> Value {
@@ -1306,6 +1309,265 @@ fn eval_function(name: &str, args: &[Expr], resolver: &mut dyn CellResolver) -> 
             }
             Value::Number(total)
         }
+        "AVERAGEIFS" => {
+            if args.len() < 3 || args.len() % 2 == 0 { return Value::Error(CalcError::Value); }
+            let mut avg_range = Vec::new();
+            flatten_arg_values(&args[0], resolver, &mut avg_range);
+            let mut pairs = Vec::new();
+            for chunk in args[1..].chunks(2) {
+                let mut vals = Vec::new();
+                flatten_arg_values(&chunk[0], resolver, &mut vals);
+                let crit = eval_expr(&chunk[1], resolver);
+                pairs.push((vals, crit));
+            }
+            let mut total = 0.0;
+            let mut count = 0usize;
+            for i in 0..avg_range.len() {
+                if pairs.iter().all(|(vs, c)| vs.get(i).map(|v| matches_criteria(v, c)).unwrap_or(false)) {
+                    if let Some(Value::Number(n)) = avg_range.get(i) {
+                        total += *n;
+                        count += 1;
+                    }
+                }
+            }
+            if count == 0 { Value::Error(CalcError::Div0) } else { Value::Number(total / count as f64) }
+        }
+        "MAXIFS" => {
+            if args.len() < 3 || args.len() % 2 == 0 { return Value::Error(CalcError::Value); }
+            let mut val_range = Vec::new();
+            flatten_arg_values(&args[0], resolver, &mut val_range);
+            let mut pairs = Vec::new();
+            for chunk in args[1..].chunks(2) {
+                let mut vals = Vec::new();
+                flatten_arg_values(&chunk[0], resolver, &mut vals);
+                let crit = eval_expr(&chunk[1], resolver);
+                pairs.push((vals, crit));
+            }
+            let mut best: Option<f64> = None;
+            for i in 0..val_range.len() {
+                if pairs.iter().all(|(vs, c)| vs.get(i).map(|v| matches_criteria(v, c)).unwrap_or(false)) {
+                    if let Some(Value::Number(n)) = val_range.get(i) {
+                        best = Some(best.map_or(*n, |b| b.max(*n)));
+                    }
+                }
+            }
+            Value::Number(best.unwrap_or(0.0))
+        }
+        "MINIFS" => {
+            if args.len() < 3 || args.len() % 2 == 0 { return Value::Error(CalcError::Value); }
+            let mut val_range = Vec::new();
+            flatten_arg_values(&args[0], resolver, &mut val_range);
+            let mut pairs = Vec::new();
+            for chunk in args[1..].chunks(2) {
+                let mut vals = Vec::new();
+                flatten_arg_values(&chunk[0], resolver, &mut vals);
+                let crit = eval_expr(&chunk[1], resolver);
+                pairs.push((vals, crit));
+            }
+            let mut best: Option<f64> = None;
+            for i in 0..val_range.len() {
+                if pairs.iter().all(|(vs, c)| vs.get(i).map(|v| matches_criteria(v, c)).unwrap_or(false)) {
+                    if let Some(Value::Number(n)) = val_range.get(i) {
+                        best = Some(best.map_or(*n, |b| b.min(*n)));
+                    }
+                }
+            }
+            Value::Number(best.unwrap_or(0.0))
+        }
+        "MODE" => {
+            let nums = match collect_numbers(args, resolver) {
+                Ok(ns) => ns,
+                Err(e) => return Value::Error(e),
+            };
+            let mut counts: Vec<(u64, f64, usize)> = Vec::new();
+            for n in nums {
+                let normalized = if n == 0.0 { 0.0 } else { n };
+                let bits = normalized.to_bits();
+                if let Some(entry) = counts.iter_mut().find(|e| e.0 == bits) {
+                    entry.2 += 1;
+                } else {
+                    counts.push((bits, normalized, 1));
+                }
+            }
+            let best = counts
+                .into_iter()
+                .filter(|&(_, _, c)| c >= 2)
+                .max_by_key(|&(_, _, c)| c);
+            match best {
+                Some((_, val, _)) => Value::Number(val),
+                None => Value::Error(CalcError::Na),
+            }
+        }
+        "RANK" => num_res((|| {
+            let target = require_num(args, 0, resolver)?;
+            let range_arg = args.get(1).ok_or(CalcError::Value)?;
+            let mut vals = Vec::new();
+            flatten_arg_values(range_arg, resolver, &mut vals);
+            let mut nums: Vec<f64> = vals
+                .into_iter()
+                .filter_map(|v| match v {
+                    Value::Number(n) => Some(n),
+                    _ => None,
+                })
+                .collect();
+            let ascending = args
+                .get(2)
+                .and_then(|e| eval_expr(e, resolver).to_number().ok())
+                .map(|v| v != 0.0)
+                .unwrap_or(false);
+            if ascending {
+                nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            } else {
+                nums.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+            }
+            let pos = nums
+                .iter()
+                .position(|&x| (x - target).abs() < 1e-12)
+                .ok_or(CalcError::Na)?;
+            Ok((pos + 1) as f64)
+        })()),
+        "RAND" => Value::Number(next_random_unit()),
+        "RANDBETWEEN" => num_res((|| {
+            let lo = require_num(args, 0, resolver)?.ceil() as i64;
+            let hi = require_num(args, 1, resolver)?.floor() as i64;
+            if lo > hi {
+                return Err(CalcError::Num);
+            }
+            let span = (hi as i128 - lo as i128 + 1) as u64;
+            let offset = (next_random_u64() % span) as i64;
+            Ok((lo + offset) as f64)
+        })()),
+        "ROW" => match args.first() {
+            None => Value::Number((resolver.current_cell().row + 1) as f64),
+            Some(Expr::Cell(r)) => Value::Number((r.row + 1) as f64),
+            Some(Expr::Range(a, b)) => Value::Number((a.row.min(b.row) + 1) as f64),
+            Some(_) => Value::Error(CalcError::Value),
+        },
+        "COLUMN" => match args.first() {
+            None => Value::Number((resolver.current_cell().col + 1) as f64),
+            Some(Expr::Cell(r)) => Value::Number((r.col + 1) as f64),
+            Some(Expr::Range(a, b)) => Value::Number((a.col.min(b.col) + 1) as f64),
+            Some(_) => Value::Error(CalcError::Value),
+        },
+        "TEXT" => {
+            if args.len() < 2 {
+                return Value::Error(CalcError::Value);
+            }
+            let val = eval_expr(&args[0], resolver);
+            if let Value::Error(e) = val {
+                return Value::Error(e);
+            }
+            let fmt = match require_text(args, 1, resolver) {
+                Ok(s) => s,
+                Err(e) => return Value::Error(e),
+            };
+            format_value_with_pattern(&val, &fmt)
+        }
+
+        // --- Date & Time ---
+        "DATE" => num_res((|| {
+            let mut y = require_num(args, 0, resolver)?.trunc() as i64;
+            let m = require_num(args, 1, resolver)?.trunc() as i64;
+            let d = require_num(args, 2, resolver)?.trunc() as i64;
+            if (0..1900).contains(&y) {
+                y += 1900;
+            }
+            if y < 1 || y > 9999 {
+                return Err(CalcError::Num);
+            }
+            Ok(date_serial(y, m, d))
+        })()),
+        "YEAR" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let (y, _, _) = date_civil(s).ok_or(CalcError::Num)?;
+            Ok(y as f64)
+        })()),
+        "MONTH" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let (_, m, _) = date_civil(s).ok_or(CalcError::Num)?;
+            Ok(m as f64)
+        })()),
+        "DAY" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let (_, _, d) = date_civil(s).ok_or(CalcError::Num)?;
+            Ok(d as f64)
+        })()),
+        "DAYS" => num_res((|| {
+            let end = require_date_serial(args, 0, resolver)?.floor();
+            let start = require_date_serial(args, 1, resolver)?.floor();
+            Ok(end - start)
+        })()),
+        "EDATE" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let months = require_num(args, 1, resolver)?.trunc() as i64;
+            let (y, m, d) = date_civil(s).ok_or(CalcError::Num)?;
+            let total_m = (y * 12 + (m - 1)) + months;
+            let ny = total_m.div_euclid(12);
+            let nm = total_m.rem_euclid(12) + 1;
+            let max_d = date_days_in_month(ny, nm);
+            Ok(date_serial(ny, nm, d.min(max_d)))
+        })()),
+        "EOMONTH" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let months = require_num(args, 1, resolver)?.trunc() as i64;
+            let (y, m, _) = date_civil(s).ok_or(CalcError::Num)?;
+            let total_m = (y * 12 + (m - 1)) + months;
+            let ny = total_m.div_euclid(12);
+            let nm = total_m.rem_euclid(12) + 1;
+            Ok(date_serial(ny, nm, date_days_in_month(ny, nm)))
+        })()),
+        "WEEKDAY" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let kind = args
+                .get(1)
+                .and_then(|e| eval_expr(e, resolver).to_number().ok())
+                .map(|n| n.trunc() as i64)
+                .unwrap_or(1);
+            let sun0 = date_weekday_sun0(s);
+            match kind {
+                1 => Ok((sun0 + 1) as f64),
+                2 => Ok(((sun0 + 6).rem_euclid(7) + 1) as f64),
+                3 => Ok((sun0 + 6).rem_euclid(7) as f64),
+                _ => Err(CalcError::Num),
+            }
+        })()),
+        "NETWORKDAYS" => num_res((|| {
+            let s0 = require_date_serial(args, 0, resolver)?.floor() as i64;
+            let s1 = require_date_serial(args, 1, resolver)?.floor() as i64;
+            let mut holidays = std::collections::HashSet::new();
+            if let Some(h_arg) = args.get(2) {
+                let mut hvals = Vec::new();
+                flatten_arg_values(h_arg, resolver, &mut hvals);
+                for hv in hvals {
+                    if let Ok(hs) = value_to_date_serial(&hv) {
+                        holidays.insert(hs.floor() as i64);
+                    }
+                }
+            }
+            let (sign, lo, hi) = if s1 >= s0 { (1.0, s0, s1) } else { (-1.0, s1, s0) };
+            let mut count = 0i64;
+            for day in lo..=hi {
+                let wd = date_weekday_sun0(day as f64);
+                if wd != 0 && wd != 6 && !holidays.contains(&day) {
+                    count += 1;
+                }
+            }
+            Ok(sign * count as f64)
+        })()),
+        "HOUR" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let frac = s.rem_euclid(1.0);
+            let total_secs = (frac * 86_400.0).round() as i64;
+            Ok(((total_secs / 3600) % 24) as f64)
+        })()),
+        "MINUTE" => num_res((|| {
+            let s = require_date_serial(args, 0, resolver)?;
+            let frac = s.rem_euclid(1.0);
+            let total_secs = (frac * 86_400.0).round() as i64;
+            Ok(((total_secs / 60) % 60) as f64)
+        })()),
+        "TODAY" => Value::Number(now_serial().floor()),
+        "NOW" => Value::Number(now_serial()),
 
         // --- Logic ---
         "TRUE" => Value::Bool(true),
@@ -1687,6 +1949,452 @@ fn eval_function(name: &str, args: &[Expr], resolver: &mut dyn CellResolver) -> 
     }
 }
 
+// --- Date/Time serial helpers (spreadsheet 1899-12-30 epoch, matching Excel & Tables) ---
+
+const UNIX_EPOCH_SERIAL: f64 = 25_569.0;
+const MONTH_SHORT: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const MONTH_LONG: [&str; 12] = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+];
+const DAY_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_LONG: [&str; 7] = [
+    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+];
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+pub fn date_serial(y: i64, m: i64, d: i64) -> f64 {
+    let y = y + (m - 1).div_euclid(12);
+    let m = (m - 1).rem_euclid(12) + 1;
+    (days_from_civil(y, m, 1) + d - 1) as f64 + UNIX_EPOCH_SERIAL
+}
+
+pub fn date_civil(serial: f64) -> Option<(i64, i64, i64)> {
+    if !(-693_593.0..2_958_466.0).contains(&serial) {
+        return None;
+    }
+    let z = serial.floor() as i64 - UNIX_EPOCH_SERIAL as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    Some((yoe + era * 400 + i64::from(m <= 2), m, d))
+}
+
+fn date_days_in_month(y: i64, m: i64) -> i64 {
+    (date_serial(y, m + 1, 1) - date_serial(y, m, 1)) as i64
+}
+
+fn date_weekday_sun0(serial: f64) -> i64 {
+    (serial.floor() as i64 - 1).rem_euclid(7)
+}
+
+fn now_serial() -> f64 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    UNIX_EPOCH_SERIAL + secs / 86_400.0
+}
+
+fn valid_date(y: i64, m: i64, d: i64) -> Option<f64> {
+    ((1..=9999).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= date_days_in_month(y, m))
+        .then(|| date_serial(y, m, d))
+}
+
+fn parse_time_fraction(s: &str) -> Option<f64> {
+    let s = s.trim();
+    let lower = s.to_ascii_lowercase();
+    let (core, is_pm, has_ampm) = if let Some(rest) = lower.strip_suffix("pm") {
+        (rest.trim(), true, true)
+    } else if let Some(rest) = lower.strip_suffix("am") {
+        (rest.trim(), false, true)
+    } else {
+        (lower.as_str(), false, false)
+    };
+    let parts: Vec<&str> = core.split(':').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return None;
+    }
+    let mut h: i64 = parts[0].parse().ok()?;
+    let m: i64 = parts[1].parse().ok()?;
+    let sec: f64 = if parts.len() == 3 { parts[2].parse().ok()? } else { 0.0 };
+    if !(0..=59).contains(&m) || !(0.0..60.0).contains(&sec) {
+        return None;
+    }
+    if has_ampm {
+        if !(1..=12).contains(&h) {
+            return None;
+        }
+        h = (h % 12) + if is_pm { 12 } else { 0 };
+    } else if !(0..=23).contains(&h) {
+        return None;
+    }
+    Some((h as f64 * 3600.0 + m as f64 * 60.0 + sec) / 86_400.0)
+}
+
+/// Parses ISO dates (`2026-12-24`), US slash dates (`12/24/2026`), named dates
+/// (`Apr 10, 2027` or `10 Apr 2027`), optional trailing times, and bare times (`14:30`).
+pub fn parse_date_text(raw: &str) -> Option<f64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(t) = parse_time_fraction(s) {
+        return Some(t);
+    }
+    let (date_part, time_frac) = if let Some((dp, tp)) = s.split_once('T') {
+        (dp.trim(), parse_time_fraction(tp)?)
+    } else if let Some(idx) = s.rfind(' ') {
+        let tail = s[idx + 1..].trim();
+        if tail.contains(':') {
+            (s[..idx].trim(), parse_time_fraction(tail)?)
+        } else {
+            (s, 0.0)
+        }
+    } else {
+        (s, 0.0)
+    };
+
+    let parse_u = |p: &str| -> Option<i64> {
+        (!p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| p.parse::<i64>().ok())?
+    };
+
+    // YYYY-MM-DD
+    let dash: Vec<&str> = date_part.split('-').collect();
+    if dash.len() == 3 && dash[0].len() == 4 {
+        let base = valid_date(parse_u(dash[0])?, parse_u(dash[1])?, parse_u(dash[2])?)?;
+        return Some(base + time_frac);
+    }
+    // MM/DD/YYYY or MM/DD/YY
+    let slash: Vec<&str> = date_part.split('/').collect();
+    if slash.len() == 3 {
+        let y = match slash[2].len() {
+            4 => parse_u(slash[2])?,
+            2 => {
+                let yy = parse_u(slash[2])?;
+                if yy < 50 { 2000 + yy } else { 1900 + yy }
+            }
+            _ => return None,
+        };
+        let base = valid_date(y, parse_u(slash[0])?, parse_u(slash[1])?)?;
+        return Some(base + time_frac);
+    }
+    // "Apr 10, 2027" or "10 Apr 2027"
+    let words: Vec<&str> = date_part
+        .split([' ', ','])
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() == 3 && words[2].len() == 4 {
+        let month_idx = |w: &str| -> Option<i64> {
+            (0..12)
+                .find(|&i| w.eq_ignore_ascii_case(MONTH_SHORT[i]) || w.eq_ignore_ascii_case(MONTH_LONG[i]))
+                .map(|i| i as i64 + 1)
+        };
+        let y = parse_u(words[2])?;
+        if let Some(m) = month_idx(words[0]) {
+            let d = parse_u(words[1])?;
+            return Some(valid_date(y, m, d)? + time_frac);
+        }
+        if let Some(m) = month_idx(words[1]) {
+            let d = parse_u(words[0])?;
+            return Some(valid_date(y, m, d)? + time_frac);
+        }
+    }
+    None
+}
+
+fn value_to_date_serial(v: &Value) -> Result<f64, CalcError> {
+    match v {
+        Value::Number(n) if n.is_finite() => Ok(*n),
+        Value::Text(s) => {
+            if let Some(d) = parse_date_text(s) {
+                Ok(d)
+            } else if let Some(n) = parse_numeric_text(s) {
+                Ok(n)
+            } else {
+                Err(CalcError::Value)
+            }
+        }
+        Value::Error(e) => Err(*e),
+        _ => Err(CalcError::Value),
+    }
+}
+
+fn require_date_serial(args: &[Expr], idx: usize, resolver: &mut dyn CellResolver) -> Result<f64, CalcError> {
+    let expr = args.get(idx).ok_or(CalcError::Value)?;
+    let v = eval_expr(expr, resolver);
+    value_to_date_serial(&v)
+}
+
+// --- Lightweight pseudo-random generator (splitmix64 over time + counter, no unsafe/deps) ---
+
+fn next_random_u64() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1);
+    let c = COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    let mut z = nanos ^ c;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+fn next_random_unit() -> f64 {
+    (next_random_u64() >> 11) as f64 / ((1u64 << 53) as f64)
+}
+
+// --- TEXT(value, format) formatter ---
+
+fn format_value_with_pattern(val: &Value, pattern: &str) -> Value {
+    let n = match val {
+        Value::Number(n) if n.is_finite() => *n,
+        Value::Number(_) => return Value::Error(CalcError::Num),
+        Value::Text(s) => match parse_date_text(s).or_else(|| parse_numeric_text(s)) {
+            Some(n) => n,
+            None => return Value::Text(s.clone()),
+        },
+        Value::Bool(b) => if *b { 1.0 } else { 0.0 },
+        Value::Empty => 0.0,
+        Value::Error(e) => return Value::Error(*e),
+    };
+
+    let lower = pattern.to_ascii_lowercase();
+    let looks_like_date = (lower.contains('y')
+        || lower.contains("mmm")
+        || lower.contains("dd")
+        || lower.contains("hh")
+        || lower.contains(":mm")
+        || lower.contains("mm:")
+        || lower.contains("am/pm")
+        || lower.contains("a/p")
+        || lower.contains('/'))
+        && !pattern.contains('#')
+        && !pattern.contains('%')
+        && !pattern.contains("0.0");
+
+    if looks_like_date {
+        return match format_date_pattern(n, pattern) {
+            Some(s) => Value::Text(s),
+            None => Value::Error(CalcError::Value),
+        };
+    }
+
+    Value::Text(format_number_pattern(n, pattern))
+}
+
+fn format_date_pattern(serial: f64, pattern: &str) -> Option<String> {
+    let (y, m, d) = date_civil(serial)?;
+    let wd = date_weekday_sun0(serial) as usize;
+    let frac = serial.rem_euclid(1.0);
+    let total_secs = (frac * 86_400.0).round() as i64;
+    let hour24 = (total_secs / 3600) % 24;
+    let minute = (total_secs / 60) % 60;
+    let second = total_secs % 60;
+    let use_ampm = {
+        let lp = pattern.to_ascii_lowercase();
+        lp.contains("am/pm") || lp.contains("a/p")
+    };
+    let hour_shown = if use_ampm {
+        match hour24 % 12 {
+            0 => 12,
+            h => h,
+        }
+    } else {
+        hour24
+    };
+
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut last_was_hour = false;
+
+    while i < chars.len() {
+        let c = chars[i];
+        let remaining: String = chars[i..].iter().collect();
+        let rem_l = remaining.to_ascii_lowercase();
+
+        if rem_l.starts_with("am/pm") {
+            let is_lower = chars[i].is_ascii_lowercase();
+            let s = if hour24 >= 12 {
+                if is_lower { "pm" } else { "PM" }
+            } else if is_lower { "am" } else { "AM" };
+            out.push_str(s);
+            i += 5;
+            last_was_hour = false;
+            continue;
+        }
+        if rem_l.starts_with("a/p") {
+            let is_lower = chars[i].is_ascii_lowercase();
+            let s = if hour24 >= 12 {
+                if is_lower { "p" } else { "P" }
+            } else if is_lower { "a" } else { "A" };
+            out.push_str(s);
+            i += 3;
+            last_was_hour = false;
+            continue;
+        }
+
+        let lc = c.to_ascii_lowercase();
+        if matches!(lc, 'y' | 'm' | 'd' | 'h' | 's') {
+            let mut j = i;
+            while j < chars.len() && chars[j].to_ascii_lowercase() == lc {
+                j += 1;
+            }
+            let count = j - i;
+            match lc {
+                'y' => {
+                    if count <= 2 {
+                        out.push_str(&format!("{:02}", y.rem_euclid(100)));
+                    } else {
+                        out.push_str(&format!("{:04}", y));
+                    }
+                    last_was_hour = false;
+                }
+                'd' => {
+                    match count {
+                        1 => out.push_str(&format!("{d}")),
+                        2 => out.push_str(&format!("{d:02}")),
+                        3 => out.push_str(DAY_SHORT[wd]),
+                        _ => out.push_str(DAY_LONG[wd]),
+                    }
+                    last_was_hour = false;
+                }
+                'h' => {
+                    if count == 1 {
+                        out.push_str(&format!("{hour_shown}"));
+                    } else {
+                        out.push_str(&format!("{hour_shown:02}"));
+                    }
+                    last_was_hour = true;
+                }
+                's' => {
+                    if count == 1 {
+                        out.push_str(&format!("{second}"));
+                    } else {
+                        out.push_str(&format!("{second:02}"));
+                    }
+                    last_was_hour = false;
+                }
+                'm' => {
+                    let next_is_sec = j < chars.len()
+                        && (chars[j] == ':' && chars.get(j + 1).is_some_and(|ch| ch.eq_ignore_ascii_case(&'s')));
+                    if last_was_hour || next_is_sec {
+                        if count == 1 {
+                            out.push_str(&format!("{minute}"));
+                        } else {
+                            out.push_str(&format!("{minute:02}"));
+                        }
+                    } else {
+                        match count {
+                            1 => out.push_str(&format!("{m}")),
+                            2 => out.push_str(&format!("{m:02}")),
+                            3 => out.push_str(MONTH_SHORT[(m - 1) as usize]),
+                            _ => out.push_str(MONTH_LONG[(m - 1) as usize]),
+                        }
+                    }
+                    last_was_hour = false;
+                }
+                _ => {}
+            }
+            i = j;
+        } else {
+            out.push(c);
+            if c != ':' && c != ' ' {
+                last_was_hour = false;
+            }
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
+fn format_number_pattern(raw_n: f64, pattern: &str) -> String {
+    let is_pct = pattern.contains('%');
+    let n = if is_pct { raw_n * 100.0 } else { raw_n };
+    let has_comma = pattern.contains(',');
+    let prefix: String = pattern
+        .chars()
+        .take_while(|c| !matches!(c, '0' | '#' | '.'))
+        .collect();
+    let suffix: String = pattern
+        .chars()
+        .rev()
+        .take_while(|c| !matches!(c, '0' | '#' | '.'))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+
+    let core_end = pattern.len().saturating_sub(suffix.len());
+    let core = if prefix.len() <= core_end {
+        &pattern[prefix.len()..core_end]
+    } else {
+        pattern
+    };
+
+    if core.to_ascii_uppercase().contains('E') {
+        let dec = core
+            .split_once('.')
+            .map(|(_, f)| f.chars().take_while(|c| *c == '0' || *c == '#').count())
+            .unwrap_or(2);
+        return format!("{prefix}{n:.dec$E}{suffix}");
+    }
+
+    let decimals = core
+        .split_once('.')
+        .map(|(_, f)| f.chars().filter(|c| *c == '0' || *c == '#').count())
+        .unwrap_or(0);
+    let neg = n < 0.0;
+    let abs_formatted = format!("{:.*}", decimals, n.abs());
+    let (int_part, frac_part) = match abs_formatted.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (abs_formatted.as_str(), None),
+    };
+    let int_out = if has_comma {
+        let bytes = int_part.as_bytes();
+        let mut s = String::new();
+        for (idx, &b) in bytes.iter().enumerate() {
+            if idx > 0 && (bytes.len() - idx) % 3 == 0 {
+                s.push(',');
+            }
+            s.push(b as char);
+        }
+        s
+    } else {
+        int_part.to_string()
+    };
+    let mut num_str = int_out;
+    if let Some(f) = frac_part {
+        if !f.is_empty() {
+            num_str.push('.');
+            num_str.push_str(f);
+        }
+    }
+    if neg {
+        format!("-{prefix}{num_str}{suffix}")
+    } else {
+        format!("{prefix}{num_str}{suffix}")
+    }
+}
+
 #[cfg(test)]
 #[allow(dead_code)]
 pub struct CycleGuard<'a> {
@@ -1768,5 +2476,66 @@ mod tests {
     fn ref_shifting() {
         assert_eq!(shift_formula_refs("=SUM(D2:D8)+$A$1", 1, 2), "=SUM(E4:E10)+$A$1");
         assert_eq!(shift_formula_refs("=A1*B2", 0, 1), "=A2*B3");
+    }
+
+    #[test]
+    fn date_and_time_functions() {
+        // 2026-12-24 is Thursday
+        let d = eval("=DATE(2026, 12, 24)", &[]);
+        assert_eq!(d, Value::Number(46380.0));
+        assert_eq!(eval("=YEAR(DATE(2026, 12, 24))", &[]), Value::Number(2026.0));
+        assert_eq!(eval("=MONTH(DATE(2026, 12, 24))", &[]), Value::Number(12.0));
+        assert_eq!(eval("=DAY(DATE(2026, 12, 24))", &[]), Value::Number(24.0));
+        assert_eq!(eval("=YEAR(DATE(2026, 13, 5))", &[]), Value::Number(2027.0));
+        assert_eq!(eval(r#"=DAYS("Apr 18, 2027", "Apr 10, 2027")"#, &[]), Value::Number(8.0));
+        assert_eq!(eval("=DAY(EDATE(DATE(2026, 1, 31), 1))", &[]), Value::Number(28.0));
+        assert_eq!(eval("=DAY(EOMONTH(DATE(2024, 2, 1), 0))", &[]), Value::Number(29.0));
+        // Thursday: type 1 (Sun=1) => 5, type 2 (Mon=1) => 4, type 3 (Mon=0) => 3
+        assert_eq!(eval("=WEEKDAY(DATE(2026, 12, 24))", &[]), Value::Number(5.0));
+        assert_eq!(eval("=WEEKDAY(DATE(2026, 12, 24), 2)", &[]), Value::Number(4.0));
+        assert_eq!(eval("=WEEKDAY(DATE(2026, 12, 24), 3)", &[]), Value::Number(3.0));
+        // Mon 2026-12-21 through Sun 2026-12-27 has 5 weekdays; minus 1 holiday = 4
+        let hols = [("H1", Value::Text("2026-12-25".into()))];
+        assert_eq!(eval("=NETWORKDAYS(DATE(2026,12,21), DATE(2026,12,27))", &[]), Value::Number(5.0));
+        assert_eq!(eval("=NETWORKDAYS(DATE(2026,12,21), DATE(2026,12,27), H1:H1)", &hols), Value::Number(4.0));
+        assert_eq!(eval(r#"=HOUR("14:35")"#, &[]), Value::Number(14.0));
+        assert_eq!(eval(r#"=MINUTE("14:35")"#, &[]), Value::Number(35.0));
+        assert!(matches!(eval("=TODAY()", &[]), Value::Number(n) if n > 45000.0));
+        assert!(matches!(eval("=NOW()", &[]), Value::Number(n) if n > 45000.0));
+    }
+
+    #[test]
+    fn conditional_stats_rank_mode_rand_ref_text() {
+        let data = [
+            ("A1", Value::Text("Food".into())),
+            ("A2", Value::Text("Food".into())),
+            ("A3", Value::Text("Travel".into())),
+            ("A4", Value::Text("Food".into())),
+            ("B1", Value::Text("Card".into())),
+            ("B2", Value::Text("Cash".into())),
+            ("B3", Value::Text("Card".into())),
+            ("B4", Value::Text("Card".into())),
+            ("C1", Value::Number(20.0)),
+            ("C2", Value::Number(10.0)),
+            ("C3", Value::Number(50.0)),
+            ("C4", Value::Number(20.0)),
+        ];
+        assert_eq!(eval(r#"=AVERAGEIFS(C1:C4, A1:A4, "Food", B1:B4, "Card")"#, &data), Value::Number(20.0));
+        assert_eq!(eval(r#"=MAXIFS(C1:C4, A1:A4, "Food")"#, &data), Value::Number(20.0));
+        assert_eq!(eval(r#"=MINIFS(C1:C4, A1:A4, "Food")"#, &data), Value::Number(10.0));
+        assert_eq!(eval("=MODE(C1:C4)", &data), Value::Number(20.0));
+        assert_eq!(eval("=MODE(1, 2, 3)", &[]), Value::Error(CalcError::Na));
+        assert_eq!(eval("=RANK(50, C1:C4)", &data), Value::Number(1.0));
+        assert_eq!(eval("=RANK(10, C1:C4, 1)", &data), Value::Number(1.0));
+        assert_eq!(eval("=ROW(C4)", &data), Value::Number(4.0));
+        assert_eq!(eval("=COLUMN(C4)", &data), Value::Number(3.0));
+        assert!(matches!(eval("=RAND()", &[]), Value::Number(n) if (0.0..1.0).contains(&n)));
+        assert!(matches!(eval("=RANDBETWEEN(5, 10)", &[]), Value::Number(n) if (5.0..=10.0).contains(&n)));
+        assert_eq!(eval(r#"=TEXT(1234.5, "$#,##0.00")"#, &[]), Value::Text("$1,234.50".into()));
+        assert_eq!(eval(r#"=TEXT(0.256, "0.0%")"#, &[]), Value::Text("25.6%".into()));
+        assert_eq!(eval(r#"=TEXT(DATE(2026, 12, 24), "yyyy-mm-dd")"#, &[]), Value::Text("2026-12-24".into()));
+        assert_eq!(eval(r#"=TEXT(DATE(2026, 12, 24), "mmm d, yyyy")"#, &[]), Value::Text("Dec 24, 2026".into()));
+        assert_eq!(eval(r#"=TEXT(DATE(2026, 12, 24), "dddd")"#, &[]), Value::Text("Thursday".into()));
+        assert_eq!(eval(r#"=TEXT("14:05", "h:mm AM/PM")"#, &[]), Value::Text("2:05 PM".into()));
     }
 }

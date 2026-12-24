@@ -177,6 +177,35 @@ pub struct Folder {
     pub filter_query: String,
 }
 
+mod cells_serde {
+    use super::Cell;
+    use crate::formula::CellPos;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S>(map: &BTreeMap<CellPos, Cell>, ser: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let out: BTreeMap<String, &Cell> = map.iter().map(|(p, c)| (p.a1(), c)).collect();
+        out.serialize(ser)
+    }
+
+    pub fn deserialize<'de, D>(de: D) -> Result<BTreeMap<CellPos, Cell>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw: BTreeMap<String, Cell> = BTreeMap::deserialize(de)?;
+        let mut out = BTreeMap::new();
+        for (k, v) in raw {
+            let pos = CellPos::parse_a1(&k)
+                .ok_or_else(|| serde::de::Error::custom(format!("invalid cell key: {k}")))?;
+            out.insert(pos, v);
+        }
+        Ok(out)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Sheet {
     pub id: u64,
@@ -188,6 +217,7 @@ pub struct Sheet {
     pub col_count: usize,
     pub row_count: usize,
     pub col_widths: Vec<f32>,
+    #[serde(with = "cells_serde")]
     pub cells: BTreeMap<CellPos, Cell>,
     #[serde(default)]
     pub charts: Vec<ChartSpec>,
@@ -512,6 +542,7 @@ pub struct SelectionStats {
 }
 
 struct SheetResolver<'a> {
+    current: CellPos,
     cells: &'a BTreeMap<CellPos, Cell>,
     cache: &'a mut HashMap<CellPos, Value>,
     visiting: &'a mut HashSet<CellPos>,
@@ -520,6 +551,10 @@ struct SheetResolver<'a> {
 impl CellResolver for SheetResolver<'_> {
     fn get_cell(&mut self, pos: CellPos) -> Value {
         eval_cell_recursive(pos, self.cells, self.cache, self.visiting)
+    }
+
+    fn current_cell(&self) -> CellPos {
+        self.current
     }
 }
 
@@ -548,7 +583,7 @@ fn eval_cell_recursive(
         if !visiting.insert(pos) {
             return Value::Error(CalcError::Cycle);
         }
-        let mut resolver = SheetResolver { cells, cache, visiting };
+        let mut resolver = SheetResolver { current: pos, cells, cache, visiting };
         let val = eval_formula(raw, &mut resolver);
         visiting.remove(&pos);
         cache.insert(pos, val.clone());
@@ -776,9 +811,32 @@ impl Workbook {
     }
 
     pub fn storage_path() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        let dir = PathBuf::from(home).join("Library/Application Support/NotesSheets");
-        Some(dir.join("workbook.json"))
+        #[cfg(target_os = "windows")]
+        {
+            let base = std::env::var_os("APPDATA")
+                .or_else(|| std::env::var_os("LOCALAPPDATA"))
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("USERPROFILE")
+                        .map(|h| PathBuf::from(h).join("AppData").join("Roaming"))
+                })?;
+            return Some(base.join("NotesSheets").join("workbook.json"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var_os("HOME")?;
+            return Some(
+                PathBuf::from(home)
+                    .join("Library/Application Support/NotesSheets/workbook.json"),
+            );
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let base = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+            Some(base.join("NotesSheets").join("workbook.json"))
+        }
     }
 
     pub fn save_to_disk(&self) {

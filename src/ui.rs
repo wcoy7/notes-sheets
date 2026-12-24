@@ -85,8 +85,16 @@ fn sidebar(s: &AppState) -> El {
         .items_center()
         .justify_between()
         .child(
-            // Empty space for the native macOS window traffic lights
-            el().w(64.0).h(1.0)
+            if cfg!(target_os = "macos") {
+                // Empty space for the native macOS window traffic lights
+                el().w(64.0).h(1.0)
+            } else {
+                row().items_center().pl(4.0).child(
+                    text("Notes Sheets")
+                        .font(ui_style(13.0, 650.0, false, false))
+                        .color(c_text_primary())
+                )
+            }
         )
         .child(
             row().gap(4.0).items_center()
@@ -222,13 +230,43 @@ fn sidebar(s: &AppState) -> El {
         );
     }
 
+    let sync_active = s.sync_config.dir.is_some();
+    let sync_has_trouble = s.sync_trouble.is_some();
+    let sync_label = s.sync_place_label();
+    let sync_dot = if sync_has_trouble {
+        Some(Color::srgb(0xD97706))
+    } else if sync_active {
+        Some(c_accent())
+    } else {
+        None
+    };
+
+    let mut sync_btn = row()
+        .key("btn-sync")
+        .h(26.0)
+        .px(7.0)
+        .gap(5.0)
+        .items_center()
+        .radius(6.0)
+        .hover(c_hover())
+        .on_press(|s: &mut AppState| s.open_sync_menu())
+        .child(icon(&icons::CLOUD, 13.0).color(if sync_active { c_accent() } else { c_text_muted() }));
+    if let Some(dot) = sync_dot {
+        sync_btn = sync_btn.child(el().size(5.5, 5.5).radius(3.0).fill(dot));
+    }
+    sync_btn = sync_btn.child(
+        text(sync_label)
+            .font(ui_style(11.4, 500.0, false, false))
+            .color(if sync_has_trouble { Color::srgb(0xB45309) } else if sync_active { c_accent_text() } else { c_text_muted() })
+    );
+
     let new_folder_footer = row()
         .key("sidebar-footer")
         .w_full()
         .h(38.0)
         .px(10.0)
         .items_center()
-        .justify_start()
+        .justify_between()
         .border_sides([1.0, 0.0, 0.0, 0.0], c_border())
         .child(
             row()
@@ -246,7 +284,8 @@ fn sidebar(s: &AppState) -> El {
                         .font(ui_style(12.0, 500.0, false, false))
                         .color(c_accent_text())
                 )
-        );
+        )
+        .child(sync_btn);
 
     col()
         .key("sidebar")
@@ -278,8 +317,10 @@ fn main_pane(s: &AppState) -> El {
     // Top toolbar
     let mut left_header = row().gap(8.0).items_center().grow(1.0).min_w(0.0);
     if !s.sidebar_open {
+        if cfg!(target_os = "macos") {
+            left_header = left_header.child(el().w(68.0).h(1.0));
+        }
         left_header = left_header
-            .child(el().w(68.0).h(1.0))
             .child(
                 icon_btn("btn-sidebar-reopen", &icons::SIDEBAR, 17.0, false, "Show sidebar")
                     .on_press(|s: &mut AppState| s.sidebar_open = true)
@@ -860,10 +901,19 @@ fn popover_overlay(s: &AppState) -> El {
                 ("IF", "=IF(D2>100, \"High\", \"Low\")"),
                 ("COUNTIF", "=COUNTIF(E2:E8, \"Booked\")"),
                 ("SUMIF", "=SUMIF(E2:E8, \"Booked\", D2:D8)"),
+                ("AVERAGEIFS", "=AVERAGEIFS(D2:D8, E2:E8, \"Booked\")"),
+                ("MAXIFS", "=MAXIFS(D2:D8, E2:E8, \"Booked\")"),
+                ("RANK", "=RANK(D2, D2:D8)"),
+                ("MODE", "=MODE(D2:D8)"),
+                ("TODAY", "=TODAY()"),
+                ("DATE", "=DATE(2026, 12, 24)"),
+                ("DAYS", "=DAYS(\"Apr 18, 2027\", \"Apr 10, 2027\")"),
+                ("NETWORKDAYS", "=NETWORKDAYS(TODAY(), TODAY()+14)"),
+                ("TEXT", "=TEXT(TODAY(), \"mmm d, yyyy\")"),
                 ("VLOOKUP", "=VLOOKUP(\"Booked\", E2:E8, 1, FALSE)"),
                 ("ROUND", "=ROUND(D9/9, 2)"),
             ];
-            let mut m = menu_card("fn-menu", 180.0);
+            let mut m = menu_card("fn-menu", 188.0);
             for (name, snippet) in fns {
                 m = m.child(
                     menu_item(format!("fn-{name}"), name, false)
@@ -880,19 +930,19 @@ fn popover_overlay(s: &AppState) -> El {
                 .child(menu_item("m-ins-row", "Insert Row Above", false).on_press(|s: &mut AppState| {
                     s.push_undo();
                     s.workbook.active_mut().insert_row(s.active.row);
-                    s.workbook.save_to_disk();
+                    s.persist();
                     s.popover = PopoverKind::None;
                 }))
                 .child(menu_item("m-del-row", "Delete Row", false).on_press(|s: &mut AppState| {
                     s.push_undo();
                     s.workbook.active_mut().delete_row(s.active.row);
-                    s.workbook.save_to_disk();
+                    s.persist();
                     s.popover = PopoverKind::None;
                 }))
                 .child(menu_item("m-ins-col", "Insert Column Left", false).on_press(|s: &mut AppState| {
                     s.push_undo();
                     s.workbook.active_mut().insert_col(s.active.col);
-                    s.workbook.save_to_disk();
+                    s.persist();
                     s.popover = PopoverKind::None;
                 }))
                 .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
@@ -927,7 +977,7 @@ fn popover_overlay(s: &AppState) -> El {
                 .child(menu_item("m-clear-fmt", "Clear Formatting", false).on_press(|s: &mut AppState| {
                     s.push_undo();
                     s.workbook.active_mut().clear_formatting(s.active);
-                    s.workbook.save_to_disk();
+                    s.persist();
                     s.popover = PopoverKind::None;
                 }))
                 .child(menu_item("m-dup", "Duplicate Sheet", false).on_press(|s: &mut AppState| s.duplicate_active_sheet()))
@@ -935,8 +985,88 @@ fn popover_overlay(s: &AppState) -> El {
                 .child(menu_item("m-csv", "Export CSV", false).on_press(|s: &mut AppState| s.export_active_csv()))
                 .child(menu_item("m-del-sheet", "Delete Sheet", false).on_press(|s: &mut AppState| s.delete_active_sheet()))
         }
+        PopoverKind::SyncMenu => {
+            let active_dir = s.sync_config.dir.as_deref();
+            let mut m = menu_card("sync-menu", 224.0)
+                .child(
+                    el()
+                        .px(10.0)
+                        .py(4.0)
+                        .child(
+                            text("Sync Sheets Folder")
+                                .font(ui_style(10.8, 600.0, false, false))
+                                .color(c_text_muted())
+                        )
+                )
+                .child(
+                    menu_item("sync-local", "On This Device Only", active_dir.is_none())
+                        .on_press(|s: &mut AppState| s.set_sync_folder(None))
+                );
+
+            if !s.sync_drives.is_empty() {
+                m = m.child(el().w_full().h(1.0).my(3.0).fill(c_border()));
+                for (i, (label, path)) in s.sync_drives.iter().enumerate() {
+                    let is_active = active_dir.is_some_and(|d| d.starts_with(path));
+                    let p = path.clone();
+                    m = m.child(
+                        menu_item_owned(format!("sync-drive-{i}"), label.clone(), is_active)
+                            .on_press(move |s: &mut AppState| s.choose_sync_drive(p.clone()))
+                    );
+                }
+            }
+
+            m = m.child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+                .child(
+                    menu_item("sync-choose", "Choose Folder…", false)
+                        .on_press(|s: &mut AppState| s.choose_sync_folder_dialog())
+                );
+
+            if active_dir.is_some() {
+                m = m
+                    .child(
+                        menu_item("sync-now", "Sync Now", false)
+                            .on_press(|s: &mut AppState| s.sync_now())
+                    )
+                    .child(
+                        menu_item("sync-show", "Show Folder", false)
+                            .on_press(|s: &mut AppState| s.open_sync_folder())
+                    );
+            }
+            if let Some(err) = &s.sync_trouble {
+                m = m.child(
+                    el()
+                        .px(10.0)
+                        .py(4.0)
+                        .child(
+                            text(err.clone())
+                                .font(ui_style(10.5, 450.0, false, false))
+                                .color(c_error_text())
+                        )
+                );
+            }
+            m
+        }
         PopoverKind::None => el(),
     };
+
+    if s.popover == PopoverKind::SyncMenu {
+        return el()
+            .key("popover-backdrop")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .on_press(|s: &mut AppState| s.popover = PopoverKind::None)
+            .child(
+                col()
+                    .w_full()
+                    .h_full()
+                    .justify_end()
+                    .items_start()
+                    .pb(44.0)
+                    .pl(12.0)
+                    .child(menu)
+            );
+    }
 
     let right_offset = match s.popover {
         PopoverKind::FormatMenu => 290.0,
@@ -944,7 +1074,7 @@ fn popover_overlay(s: &AppState) -> El {
         PopoverKind::FillColor => 182.0,
         PopoverKind::FunctionsMenu => 48.0,
         PopoverKind::MoreMenu => 16.0,
-        PopoverKind::None => 0.0,
+        PopoverKind::SyncMenu | PopoverKind::None => 0.0,
     };
 
     el()

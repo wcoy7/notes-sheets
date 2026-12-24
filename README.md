@@ -71,10 +71,12 @@ Organize sheets like Apple Notes:
 | `Enter` | Edit active cell |
 | Type any character | Start typing right into the cell |
 | `Backspace` / `Delete` | Clear selected cells |
-| `⌘B` / `⌘I` | Bold / Italic |
-| `⌘C` / `⌘V` | Copy / Paste *(shifts relative formula refs!)* |
-| `⌘Z` / `⌘⇧Z` | Undo / Redo |
-| `⌘N` | New Sheet |
+| `⌘B` / `Ctrl+B` | Bold |
+| `⌘I` / `Ctrl+I` | Italic |
+| `⌘C` / `Ctrl+C` · `⌘V` / `Ctrl+V` | Copy / Paste *(shifts relative formula refs!)* |
+| `⌘Z` / `Ctrl+Z` | Undo |
+| `⌘⇧Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
+| `⌘N` / `Ctrl+N` | New Sheet |
 | `Esc` | Dismiss modal or popover |
 
 ---
@@ -90,9 +92,11 @@ cargo run --release
 
 All your sheets, folders, charts, and customized templates auto-save to:
 
-```
-~/Library/Application Support/NotesSheets/workbook.json
-```
+- **Windows:** `%APPDATA%\NotesSheets\workbook.json`
+- **macOS:** `~/Library/Application Support/NotesSheets/workbook.json`
+- **Linux:** `$XDG_DATA_HOME/NotesSheets/workbook.json` (or `~/.local/share/NotesSheets/workbook.json`)
+
+On Windows, the release build runs without a console window, embeds `assets/AppIcon.ico` via `build.rs` + `assets/app.rc` (using the Windows SDK's `rc.exe`), exports CSVs to `%USERPROFILE%\Downloads`, and opens the native Windows file picker for QFX / OFX imports.
 
 *(One tidy JSON file. Easy to back up. Slightly terrifying to open when you see how much you spent on coffee.)*
 

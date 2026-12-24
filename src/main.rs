@@ -1,3 +1,4 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 mod formula;
@@ -6,6 +7,7 @@ mod model;
 mod qfx;
 mod samples;
 mod state;
+mod sync;
 mod ui;
 
 use formula::CellPos;
@@ -25,6 +27,7 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
             Key::Command(c) if *c == 'c' => { s.copy_active(); return true; }
             Key::Command(c) if *c == 'v' => { s.paste_active(); return true; }
+            Key::Command(c) if *c == 'y' => { s.redo(); return true; }
             Key::Command(c) if *c == 'z' => {
                 if ev.mods.shift { s.redo(); } else { s.undo(); }
                 return true;
@@ -151,7 +154,19 @@ fn scene_range(s: &mut AppState) {
     s.formula_edit = TextEdit::new(s.workbook.active().get_raw(s.active).to_string());
 }
 
+fn scene_sync_menu(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.sync_drives = vec![
+        ("OneDrive".into(), std::path::PathBuf::from(r"C:\Users\demo\OneDrive")),
+        ("Dropbox".into(), std::path::PathBuf::from(r"C:\Users\demo\Dropbox")),
+        ("iCloud Drive".into(), std::path::PathBuf::from(r"C:\Users\demo\iCloudDrive")),
+    ];
+    s.popover = PopoverKind::SyncMenu;
+}
+
 fn main() {
+    #[cfg(target_os = "windows")]
+    rune::set_app_icon_resource(1);
     rune::prewarm_gpu();
     rune::run(AppSpec::<AppState> {
         min_size: Some((760.0, 480.0)),
@@ -166,7 +181,10 @@ fn main() {
             ("checkbook", scene_checkbook),
             ("biweekly", scene_biweekly),
             ("charts", scene_charts),
+            ("sync-menu", scene_sync_menu),
         ],
+        setup: Some(|s, waker| s.start_sync(waker)),
+        poll: Some(|s, _t, _tx| s.poll_sync()),
         on_key: Some(handle_key),
         ..AppSpec::new("Notes Sheets", (1080.0, 700.0), AppState::default, ui::view)
     });

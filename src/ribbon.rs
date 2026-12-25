@@ -115,7 +115,16 @@ pub enum CommandId {
     DataValidation,
     SubtotalRow,
     FreezeHeader,
+    FreezeFirstCol,
     ColumnStats,
+    GroupRows,
+    AutoFitCol,
+    AutoFitAllCols,
+    MoveColLeft,
+    MoveColRight,
+    ZebraStriping,
+    CycleGridLines,
+    CopyWithHeaders,
     // Charts & View
     AddChart,
     ToggleCharts,
@@ -185,7 +194,16 @@ impl CommandId {
         CommandId::DataValidation,
         CommandId::SubtotalRow,
         CommandId::FreezeHeader,
+        CommandId::FreezeFirstCol,
         CommandId::ColumnStats,
+        CommandId::GroupRows,
+        CommandId::AutoFitCol,
+        CommandId::AutoFitAllCols,
+        CommandId::MoveColLeft,
+        CommandId::MoveColRight,
+        CommandId::ZebraStriping,
+        CommandId::CycleGridLines,
+        CommandId::CopyWithHeaders,
         CommandId::AddChart,
         CommandId::ToggleCharts,
         CommandId::NewSheet,
@@ -276,7 +294,16 @@ impl CommandId {
             CommandId::DataValidation => "Data Validation",
             CommandId::SubtotalRow => "Subtotal Row",
             CommandId::FreezeHeader => "Freeze Header",
+            CommandId::FreezeFirstCol => "Freeze First Column",
             CommandId::ColumnStats => "Column Stats",
+            CommandId::GroupRows => "Group Rows By…",
+            CommandId::AutoFitCol => "Auto-Fit Column",
+            CommandId::AutoFitAllCols => "Auto-Fit All Columns",
+            CommandId::MoveColLeft => "Move Column Left",
+            CommandId::MoveColRight => "Move Column Right",
+            CommandId::ZebraStriping => "Alternating Rows",
+            CommandId::CycleGridLines => "Grid Lines Mode",
+            CommandId::CopyWithHeaders => "Copy with Headers",
             CommandId::AddChart => "Add Chart",
             CommandId::ToggleCharts => "Show / Hide Charts",
             CommandId::ToggleSidebar => "Toggle Sidebar",
@@ -357,7 +384,16 @@ impl CommandId {
             CommandId::DataValidation => "Validation",
             CommandId::SubtotalRow => "Subtotal",
             CommandId::FreezeHeader => "Freeze",
+            CommandId::FreezeFirstCol => "Freeze Col",
             CommandId::ColumnStats => "Stats",
+            CommandId::GroupRows => "Group",
+            CommandId::AutoFitCol => "Auto-Fit",
+            CommandId::AutoFitAllCols => "Fit All",
+            CommandId::MoveColLeft => "Col ←",
+            CommandId::MoveColRight => "Col →",
+            CommandId::ZebraStriping => "Zebra",
+            CommandId::CycleGridLines => "Grid Lines",
+            CommandId::CopyWithHeaders => "Copy w/ Hdr",
             CommandId::AddChart => "Add Chart",
             CommandId::ToggleCharts => "Charts",
             CommandId::ToggleSidebar => "Sidebar",
@@ -466,11 +502,20 @@ impl CommandId {
             | CommandId::DataValidation
             | CommandId::SubtotalRow
             | CommandId::FreezeHeader
-            | CommandId::ColumnStats => CommandCategory::Data,
+            | CommandId::FreezeFirstCol
+            | CommandId::ColumnStats
+            | CommandId::GroupRows
+            | CommandId::AutoFitCol
+            | CommandId::AutoFitAllCols
+            | CommandId::MoveColLeft
+            | CommandId::MoveColRight
+            | CommandId::CopyWithHeaders => CommandCategory::Data,
 
             CommandId::AddChart
             | CommandId::ToggleCharts
             | CommandId::ToggleSidebar
+            | CommandId::ZebraStriping
+            | CommandId::CycleGridLines
             | CommandId::RibbonFull
             | CommandId::RibbonIcons
             | CommandId::RibbonHidden
@@ -570,7 +615,15 @@ impl CommandId {
             CommandId::DataValidation => &icons::SHIELD_CHECK,
             CommandId::SubtotalRow => &icons::SUBTOTAL,
             CommandId::FreezeHeader => &icons::FREEZE_HEADER,
+            CommandId::FreezeFirstCol => &icons::FREEZE_COL,
             CommandId::ColumnStats => &icons::BAR_CHART,
+            CommandId::GroupRows => &icons::GROUP_ROWS,
+            CommandId::AutoFitCol | CommandId::AutoFitAllCols => &icons::AUTOFIT,
+            CommandId::MoveColLeft => &icons::CHEVRON_LEFT,
+            CommandId::MoveColRight => &icons::CHEVRON_RIGHT,
+            CommandId::ZebraStriping => &icons::ZEBRA,
+            CommandId::CycleGridLines => &icons::GRID,
+            CommandId::CopyWithHeaders => &icons::COPY,
             CommandId::AddChart => &icons::BAR_CHART,
             CommandId::ToggleCharts => &icons::CHART_UP,
             CommandId::ToggleSidebar => &icons::SIDEBAR,
@@ -773,6 +826,7 @@ pub fn default_groups_for(tab_id: &str) -> Option<Vec<RibbonGroupConfig>> {
             ]),
             grp("data-outline", "Outline", vec![
                 CommandId::SubtotalRow,
+                CommandId::GroupRows,
                 CommandId::FreezeHeader,
                 CommandId::ColumnStats,
             ]),
@@ -787,6 +841,13 @@ pub fn default_groups_for(tab_id: &str) -> Option<Vec<RibbonGroupConfig>> {
             grp("view-panels", "Panels", vec![
                 CommandId::ToggleSidebar,
                 CommandId::ToggleCharts,
+            ]),
+            grp("view-sheet", "Sheet Options", vec![
+                CommandId::ZebraStriping,
+                CommandId::CycleGridLines,
+                CommandId::FreezeHeader,
+                CommandId::FreezeFirstCol,
+                CommandId::AutoFitAllCols,
             ]),
             grp("view-zoom", "Zoom", vec![
                 CommandId::ZoomOut,

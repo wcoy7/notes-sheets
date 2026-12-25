@@ -1,6 +1,6 @@
 use crate::formula::{
     CalcError, CellPos, CellResolver, Value, eval_formula, format_plain_number, parse_numeric_text,
-    shift_formula_refs,
+    remap_formula_columns, shift_formula_refs,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -12,8 +12,13 @@ pub enum NumberFormat {
     Automatic,
     Number,
     Currency,
+    Accounting,
     Percent,
     Integer,
+    Date,
+    Time,
+    Scientific,
+    Checkbox,
     PlainText,
 }
 
@@ -23,9 +28,30 @@ impl NumberFormat {
             NumberFormat::Automatic => "Automatic",
             NumberFormat::Number => "Number",
             NumberFormat::Currency => "Currency",
+            NumberFormat::Accounting => "Accounting",
             NumberFormat::Percent => "Percent",
             NumberFormat::Integer => "Integer",
+            NumberFormat::Date => "Date",
+            NumberFormat::Time => "Time",
+            NumberFormat::Scientific => "Scientific",
+            NumberFormat::Checkbox => "Checkbox",
             NumberFormat::PlainText => "Plain text",
+        }
+    }
+
+    pub fn sample(&self) -> &'static str {
+        match self {
+            NumberFormat::Automatic => "Auto",
+            NumberFormat::Number => "1,234.56",
+            NumberFormat::Currency => "$1,234.56",
+            NumberFormat::Accounting => "$ 1,234.56",
+            NumberFormat::Percent => "12.3%",
+            NumberFormat::Integer => "1,235",
+            NumberFormat::Date => "Dec 24, 2026",
+            NumberFormat::Time => "2:30 PM",
+            NumberFormat::Scientific => "1.23E+03",
+            NumberFormat::Checkbox => "☑",
+            NumberFormat::PlainText => "abc",
         }
     }
 
@@ -33,8 +59,13 @@ impl NumberFormat {
         NumberFormat::Automatic,
         NumberFormat::Number,
         NumberFormat::Currency,
+        NumberFormat::Accounting,
         NumberFormat::Percent,
         NumberFormat::Integer,
+        NumberFormat::Date,
+        NumberFormat::Time,
+        NumberFormat::Scientific,
+        NumberFormat::Checkbox,
         NumberFormat::PlainText,
     ];
 }
@@ -226,6 +257,43 @@ pub struct Sheet {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GridLinesMode {
+    #[default]
+    Both,
+    Horizontal,
+    Vertical,
+    None,
+}
+
+impl GridLinesMode {
+    pub fn label(&self) -> &'static str {
+        match self {
+            GridLinesMode::Both => "Both",
+            GridLinesMode::Horizontal => "Horizontal",
+            GridLinesMode::Vertical => "Vertical",
+            GridLinesMode::None => "None",
+        }
+    }
+
+    pub fn next(&self) -> GridLinesMode {
+        match self {
+            GridLinesMode::Both => GridLinesMode::Horizontal,
+            GridLinesMode::Horizontal => GridLinesMode::Vertical,
+            GridLinesMode::Vertical => GridLinesMode::None,
+            GridLinesMode::None => GridLinesMode::Both,
+        }
+    }
+
+    pub fn show_h(&self) -> bool {
+        matches!(self, GridLinesMode::Both | GridLinesMode::Horizontal)
+    }
+
+    pub fn show_v(&self) -> bool {
+        matches!(self, GridLinesMode::Both | GridLinesMode::Vertical)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ValidationRule {
     #[default]
     None,
@@ -329,15 +397,67 @@ impl Sheet {
     pub fn display_text(&self, pos: CellPos) -> String {
         let val = self.get_value(pos);
         let style = self.get_style(pos);
-        if matches!(style.format, NumberFormat::PlainText) {
-            return self.get_raw(pos).to_string();
+        let raw = self.get_raw(pos);
+        match style.format {
+            NumberFormat::PlainText => return raw.to_string(),
+            NumberFormat::Date => {
+                if let Value::Number(n) = val {
+                    if let Some(s) = crate::formula::format_date_pattern(n, "mmm d, yyyy") {
+                        return s;
+                    }
+                }
+                if let Some(serial) = crate::formula::parse_date_text(raw) {
+                    if let Some(s) = crate::formula::format_date_pattern(serial, "mmm d, yyyy") {
+                        return s;
+                    }
+                }
+                return match val {
+                    Value::Empty => String::new(),
+                    Value::Text(s) => s,
+                    Value::Error(e) => e.as_str().into(),
+                    _ => raw.to_string(),
+                };
+            }
+            NumberFormat::Time => {
+                let frac = match val {
+                    Value::Number(n) => Some(n.rem_euclid(1.0)),
+                    _ => crate::formula::parse_time_fraction(raw),
+                };
+                if let Some(f) = frac {
+                    let total_mins = (f * 1440.0).round() as i64 % 1440;
+                    let h24 = total_mins / 60;
+                    let mins = total_mins % 60;
+                    let (h12, ampm) = match h24 {
+                        0 => (12, "AM"),
+                        1..=11 => (h24, "AM"),
+                        12 => (12, "PM"),
+                        _ => (h24 - 12, "PM"),
+                    };
+                    return format!("{h12}:{mins:02} {ampm}");
+                }
+                return match val {
+                    Value::Empty => String::new(),
+                    Value::Text(s) => s,
+                    _ => raw.to_string(),
+                };
+            }
+            NumberFormat::Checkbox => {
+                return match val {
+                    Value::Bool(b) => if b { "TRUE".into() } else { "FALSE".into() },
+                    _ => {
+                        let up = raw.trim().to_ascii_uppercase();
+                        if up == "TRUE" { "TRUE".into() } else { "FALSE".into() }
+                    }
+                };
+            }
+            _ => {}
         }
         match val {
             Value::Empty => String::new(),
             Value::Error(e) => e.as_str().into(),
             Value::Bool(b) => if b { "TRUE".into() } else { "FALSE".into() },
             Value::Text(s) => s,
-            Value::Number(n) => format_number_with_style(n, style.format, self.get_raw(pos)),
+            Value::Number(n) => format_number_with_style(n, style.format, raw),
         }
     }
 
@@ -476,6 +596,159 @@ impl Sheet {
             c.raw.clear();
         }
         self.recalc();
+    }
+
+    /// Computes a clean auto-fit width for `col` based on header + displayed cell lengths.
+    pub fn auto_fit_column(&mut self, col: usize, extra_pad: f32) -> f32 {
+        let mut max_chars = crate::formula::col_to_letters(col).len().max(3);
+        for (&pos, _) in &self.cells {
+            if pos.col == col {
+                let len = self.display_text(pos).chars().count();
+                if len > max_chars {
+                    max_chars = len;
+                }
+            }
+        }
+        let width = (max_chars as f32 * 7.4 + 26.0 + extra_pad).clamp(64.0, 320.0);
+        if col >= self.col_widths.len() {
+            self.col_widths.resize(col + 1, 118.0);
+        }
+        self.col_widths[col] = width;
+        width
+    }
+
+    pub fn auto_fit_all_columns(&mut self, extra_pad: f32) {
+        let cols = self.col_count;
+        for c in 0..cols {
+            self.auto_fit_column(c, extra_pad);
+        }
+    }
+
+    pub fn set_col_width(&mut self, col: usize, width: f32) {
+        let clamped = width.clamp(52.0, 420.0);
+        if col >= self.col_widths.len() {
+            self.col_widths.resize(col + 1, 118.0);
+        }
+        self.col_widths[col] = clamped;
+    }
+
+    /// Reorders column `from` to index `to`, remapping column widths and formula refs.
+    pub fn move_column(&mut self, from: usize, to: usize) {
+        if from == to || from >= self.col_count || to >= self.col_count {
+            return;
+        }
+        if self.col_widths.len() < self.col_count {
+            self.col_widths.resize(self.col_count, 118.0);
+        }
+        let moved_w = self.col_widths.remove(from);
+        self.col_widths.insert(to, moved_w);
+
+        let remap_col = |c: usize| -> usize {
+            if c == from {
+                to
+            } else if from < to && c > from && c <= to {
+                c - 1
+            } else if to < from && c >= to && c < from {
+                c + 1
+            } else {
+                c
+            }
+        };
+
+        let mut next = BTreeMap::new();
+        for (pos, mut cell) in std::mem::take(&mut self.cells) {
+            let nc = remap_col(pos.col);
+            if cell.raw.starts_with('=') {
+                cell.raw = remap_formula_columns(&cell.raw, &remap_col);
+            }
+            next.insert(CellPos::new(nc, pos.row), cell);
+        }
+        self.cells = next;
+        self.recalc();
+    }
+
+    /// Captures all data rows (`1..=last_data_row`) for 3-state sort restoration.
+    pub fn snapshot_data_rows(&self) -> Vec<Vec<(usize, Cell)>> {
+        let last = self.last_data_row();
+        let mut out = Vec::with_capacity(last);
+        for r in 1..=last {
+            let row_cells: Vec<(usize, Cell)> = self
+                .cells
+                .iter()
+                .filter(|(p, _)| p.row == r)
+                .map(|(p, c)| (p.col, c.clone()))
+                .collect();
+            out.push(row_cells);
+        }
+        out
+    }
+
+    /// Restores data rows from a previous `snapshot_data_rows()` capture (row 0 untouched).
+    pub fn restore_data_rows(&mut self, rows: &[Vec<(usize, Cell)>]) {
+        let last = self.last_data_row().max(rows.len());
+        self.cells.retain(|p, _| p.row == 0 || p.row > last);
+        for (i, row_cells) in rows.iter().enumerate() {
+            let r = i + 1;
+            for (c, cell) in row_cells {
+                self.cells.insert(CellPos::new(*c, r), cell.clone());
+            }
+        }
+        self.recalc();
+    }
+
+    /// Exports a rectangular range as TSV (optionally prepending header row 0).
+    pub fn range_to_tsv(&self, a: CellPos, b: CellPos, include_headers: bool) -> String {
+        let c0 = a.col.min(b.col);
+        let c1 = a.col.max(b.col);
+        let r0 = a.row.min(b.row);
+        let r1 = a.row.max(b.row);
+        let mut lines = Vec::new();
+        if include_headers && r0 > 0 {
+            let hdr: Vec<String> = (c0..=c1)
+                .map(|c| self.display_text(CellPos::new(c, 0)))
+                .collect();
+            lines.push(hdr.join("\t"));
+        }
+        for r in r0..=r1 {
+            let cols: Vec<String> = (c0..=c1)
+                .map(|c| self.display_text(CellPos::new(c, r)))
+                .collect();
+            lines.push(cols.join("\t"));
+        }
+        lines.join("\n")
+    }
+
+    /// Returns true if a column looks categorical (2..=12 unique non-empty values across >= 3 data rows).
+    pub fn is_categorical_col(&self, col: usize) -> bool {
+        let last = self.last_data_row();
+        if last < 3 {
+            return false;
+        }
+        let uniq: Vec<String> = self
+            .unique_values_in_col(col)
+            .into_iter()
+            .filter(|v| v != "(Blanks)")
+            .collect();
+        if uniq.len() < 2 || uniq.len() > 12 {
+            return false;
+        }
+        let text_count = uniq.iter().filter(|v| parse_numeric_text(v).is_none()).count();
+        text_count * 2 >= uniq.len()
+    }
+
+    /// Computes numeric sum across the given row indices for the first numeric column != `group_col`.
+    pub fn sum_for_rows(&self, rows: &[usize], group_col: usize) -> Option<(usize, f64)> {
+        let val_col = (0..self.col_count.min(8)).find(|&c| {
+            c != group_col
+                && rows
+                    .iter()
+                    .any(|&r| self.get_value(CellPos::new(c, r)).to_number().is_ok())
+        })?;
+        let sum: f64 = rows
+            .iter()
+            .filter_map(|&r| self.get_value(CellPos::new(val_col, r)).to_number().ok())
+            .sum();
+        Some((val_col, sum))
     }
 
     pub fn clear_formatting(&mut self, pos: CellPos) {
@@ -1065,6 +1338,30 @@ pub fn format_number_with_style(n: f64, fmt: NumberFormat, raw: &str) -> String 
                 format!("${}", format_with_commas(&format!("{:.2}", n.abs())))
             }
         }
+        NumberFormat::Accounting => {
+            if n < -0.004 {
+                format!("$ ({})", format_with_commas(&format!("{:.2}", n.abs())))
+            } else if n.abs() <= 0.004 {
+                "$ -".into()
+            } else {
+                format!("$ {}", format_with_commas(&format!("{:.2}", n.abs())))
+            }
+        }
+        NumberFormat::Scientific => format!("{n:.2E}"),
+        NumberFormat::Date => crate::formula::format_date_pattern(n, "mmm d, yyyy").unwrap_or_else(|| format_plain_number(n)),
+        NumberFormat::Time => {
+            let total_mins = (n.rem_euclid(1.0) * 1440.0).round() as i64 % 1440;
+            let h24 = total_mins / 60;
+            let mins = total_mins % 60;
+            let (h12, ampm) = match h24 {
+                0 => (12, "AM"),
+                1..=11 => (h24, "AM"),
+                12 => (12, "PM"),
+                _ => (h24 - 12, "PM"),
+            };
+            format!("{h12}:{mins:02} {ampm}")
+        }
+        NumberFormat::Checkbox => if n != 0.0 { "TRUE".into() } else { "FALSE".into() },
         NumberFormat::Percent => format!("{:.1}%", n * 100.0),
         NumberFormat::Number => format_with_commas(&format!("{:.2}", n)),
         NumberFormat::Integer => format_with_commas(&format!("{}", n.round() as i64)),
@@ -1392,5 +1689,57 @@ mod data_tests {
         text_f2.insert(0, "tran".to_string());
         assert!(!s.row_passes_filters(1, &excl, &text_f2));
         assert!(s.row_passes_filters(3, &excl, &text_f2));
+    }
+
+    #[test]
+    fn move_column_and_autofit_and_tsv_and_snapshot() {
+        let mut s = Sheet::new(1, "Reorder", "Now");
+        s.set_cell(0, 0, "Name", CellStyle::default());
+        s.set_cell(1, 0, "Price", CellStyle::default());
+        s.set_cell(2, 0, "Double", CellStyle::default());
+        s.set_cell(0, 1, "Coffee", CellStyle::default());
+        s.set_cell(1, 1, "4.50", CellStyle::default());
+        s.set_cell(2, 1, "=B2*2", CellStyle::default());
+        s.set_cell(0, 2, "Tea", CellStyle::default());
+        s.set_cell(1, 2, "3.00", CellStyle::default());
+        s.set_cell(2, 2, "=B3*2", CellStyle::default());
+        s.recalc();
+
+        let orig = s.snapshot_data_rows();
+        s.sort_by_column(1, true);
+        assert_eq!(s.display_text(CellPos::new(0, 1)), "Tea");
+        s.restore_data_rows(&orig);
+        assert_eq!(s.display_text(CellPos::new(0, 1)), "Coffee");
+
+        let tsv = s.range_to_tsv(CellPos::new(0, 1), CellPos::new(1, 2), true);
+        assert_eq!(tsv, "Name\tPrice\nCoffee\t4.5\nTea\t3");
+
+        let w = s.auto_fit_column(0, 0.0);
+        assert!(w >= 64.0 && w <= 320.0);
+
+        s.move_column(1, 0);
+        assert_eq!(s.display_text(CellPos::new(0, 0)), "Price");
+        assert_eq!(s.display_text(CellPos::new(1, 0)), "Name");
+        assert_eq!(s.get_raw(CellPos::new(2, 1)), "=A2*2");
+        assert_eq!(s.get_value(CellPos::new(2, 1)).to_number().unwrap(), 9.0);
+    }
+
+    #[test]
+    fn excel_data_types_format_cleanly() {
+        let mut s = Sheet::new(1, "Types", "Now");
+        s.set_cell(0, 1, "2026-12-24", CellStyle { format: NumberFormat::Date, ..Default::default() });
+        s.set_cell(1, 1, "14:30", CellStyle { format: NumberFormat::Time, ..Default::default() });
+        s.set_cell(2, 1, "1234.5", CellStyle { format: NumberFormat::Accounting, ..Default::default() });
+        s.set_cell(3, 1, "-50", CellStyle { format: NumberFormat::Accounting, ..Default::default() });
+        s.set_cell(4, 1, "12345", CellStyle { format: NumberFormat::Scientific, ..Default::default() });
+        s.set_cell(5, 1, "", CellStyle { format: NumberFormat::Checkbox, ..Default::default() });
+        s.recalc();
+
+        assert_eq!(s.display_text(CellPos::new(0, 1)), "Dec 24, 2026");
+        assert_eq!(s.display_text(CellPos::new(1, 1)), "2:30 PM");
+        assert_eq!(s.display_text(CellPos::new(2, 1)), "$ 1,234.50");
+        assert_eq!(s.display_text(CellPos::new(3, 1)), "$ (50.00)");
+        assert_eq!(s.display_text(CellPos::new(4, 1)), "1.23E4");
+        assert_eq!(s.display_text(CellPos::new(5, 1)), "FALSE");
     }
 }

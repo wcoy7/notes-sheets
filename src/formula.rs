@@ -823,6 +823,55 @@ pub fn shift_formula_refs(formula: &str, dcol: isize, drow: isize) -> String {
     out
 }
 
+/// Remap column indices of all cell references in a formula when columns are reordered.
+pub fn remap_formula_columns(formula: &str, remap: impl Fn(usize) -> usize) -> String {
+    let Some(body) = formula.strip_prefix('=') else {
+        return formula.to_string();
+    };
+    let mut out = String::from("=");
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    let mut in_str = false;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            in_str = !in_str;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if in_str {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if ch.is_ascii_alphabetic() || ch == '$' {
+            let start = i;
+            let prev_is_ident = start > 0 && (chars[start - 1].is_ascii_alphanumeric() || chars[start - 1] == '_');
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '$' || chars[i] == '_' || chars[i] == '.') {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            let next_is_paren = i < chars.len() && chars[i] == '(';
+            if !prev_is_ident && !next_is_paren {
+                if let Some(cr) = parse_cell_ref(&ident) {
+                    let new_col = remap(cr.col);
+                    if cr.abs_col { out.push('$'); }
+                    out.push_str(&col_to_letters(new_col));
+                    if cr.abs_row { out.push('$'); }
+                    out.push_str(&(cr.row + 1).to_string());
+                    continue;
+                }
+            }
+            out.push_str(&ident);
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
 fn eval_range_matrix(a: &CellRef, b: &CellRef, resolver: &mut dyn CellResolver) -> Vec<Vec<Value>> {
     let c0 = a.col.min(b.col);
     let c1 = a.col.max(b.col);
@@ -1994,15 +2043,15 @@ pub fn date_civil(serial: f64) -> Option<(i64, i64, i64)> {
     Some((yoe + era * 400 + i64::from(m <= 2), m, d))
 }
 
-fn date_days_in_month(y: i64, m: i64) -> i64 {
+pub fn date_days_in_month(y: i64, m: i64) -> i64 {
     (date_serial(y, m + 1, 1) - date_serial(y, m, 1)) as i64
 }
 
-fn date_weekday_sun0(serial: f64) -> i64 {
+pub fn date_weekday_sun0(serial: f64) -> i64 {
     (serial.floor() as i64 - 1).rem_euclid(7)
 }
 
-fn now_serial() -> f64 {
+pub fn now_serial() -> f64 {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
@@ -2015,7 +2064,7 @@ fn valid_date(y: i64, m: i64, d: i64) -> Option<f64> {
         .then(|| date_serial(y, m, d))
 }
 
-fn parse_time_fraction(s: &str) -> Option<f64> {
+pub fn parse_time_fraction(s: &str) -> Option<f64> {
     let s = s.trim();
     let lower = s.to_ascii_lowercase();
     let (core, is_pm, has_ampm) = if let Some(rest) = lower.strip_suffix("pm") {
@@ -2200,7 +2249,7 @@ fn format_value_with_pattern(val: &Value, pattern: &str) -> Value {
     Value::Text(format_number_pattern(n, pattern))
 }
 
-fn format_date_pattern(serial: f64, pattern: &str) -> Option<String> {
+pub fn format_date_pattern(serial: f64, pattern: &str) -> Option<String> {
     let (y, m, d) = date_civil(serial)?;
     let wd = date_weekday_sun0(serial) as usize;
     let frac = serial.rem_euclid(1.0);

@@ -1,6 +1,6 @@
 use crate::excel::parse_excel_file;
 use crate::formula::{CellPos, extract_refs, shift_formula_refs};
-use crate::model::{CellStyle, ChartKind, ChartSpec, CustomTemplate, HAlign, NumberFormat, Sheet, ValidationRule, Workbook, parse_csv};
+use crate::model::{Cell, CellStyle, ChartKind, ChartSpec, CustomTemplate, GridLinesMode, HAlign, NumberFormat, Sheet, ValidationRule, Workbook, parse_csv};
 use crate::numbers::parse_numbers_file;
 use crate::qfx::{guess_category, parse_qfx};
 use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig};
@@ -91,6 +91,10 @@ pub struct UiPrefs {
     #[serde(default = "default_zoom")]
     pub zoom: f32,
     #[serde(default)]
+    pub zebra_striping: bool,
+    #[serde(default)]
+    pub grid_lines: GridLinesMode,
+    #[serde(default)]
     pub ribbon_config: RibbonConfig,
 }
 
@@ -109,6 +113,8 @@ impl Default for UiPrefs {
             ribbon_tab: RibbonTab::Home,
             active_tab_id: default_tab_id(),
             zoom: 1.0,
+            zebra_striping: true,
+            grid_lines: GridLinesMode::Both,
             ribbon_config: RibbonConfig::default(),
         }
     }
@@ -143,6 +149,17 @@ impl UiPrefs {
                 prefs.ribbon_config.tabs.push(data_tab);
             }
         }
+        // Ensure upgraded prefs.json picks up the new built-in View -> Sheet Options group
+        if let Some(view_tab) = prefs.ribbon_config.tabs.iter_mut().find(|t| t.id == "view") {
+            if !view_tab.groups.iter().any(|g| g.id == "view-sheet") {
+                if let Some(defs) = crate::ribbon::default_groups_for("view") {
+                    if let Some(sheet_grp) = defs.into_iter().find(|g| g.id == "view-sheet") {
+                        let at = view_tab.groups.len().saturating_sub(1);
+                        view_tab.groups.insert(at, sheet_grp);
+                    }
+                }
+            }
+        }
         prefs
     }
 
@@ -170,6 +187,9 @@ pub enum PopoverKind {
     RibbonModeStatusMenu,
     ValidationMenu,
     ColumnFilterMenu,
+    GroupMenu,
+    CellChoiceMenu,
+    DatePickerMenu,
 }
 
 pub struct AppState {
@@ -227,6 +247,18 @@ pub struct AppState {
     pub validation_col: usize,
     pub validation_rule: ValidationRule,
     pub freeze_header: bool,
+    pub freeze_first_col: bool,
+    pub zebra_striping: bool,
+    pub grid_lines: GridLinesMode,
+    pub group_by_col: Option<usize>,
+    pub group_by_col_2: Option<usize>,
+    pub collapsed_groups: HashSet<String>,
+    pub sort_original_rows: Option<Vec<Vec<(usize, Cell)>>>,
+    pub row_page: usize,
+    pub choice_menu_pos: Option<CellPos>,
+    pub date_picker_pos: Option<CellPos>,
+    pub date_picker_year: i64,
+    pub date_picker_month: i64,
 }
 
 impl Default for AppState {
@@ -292,6 +324,18 @@ impl Default for AppState {
             validation_col: 0,
             validation_rule: ValidationRule::None,
             freeze_header: false,
+            freeze_first_col: false,
+            zebra_striping: prefs.zebra_striping,
+            grid_lines: prefs.grid_lines,
+            group_by_col: None,
+            group_by_col_2: None,
+            collapsed_groups: HashSet::new(),
+            sort_original_rows: None,
+            row_page: 0,
+            choice_menu_pos: None,
+            date_picker_pos: None,
+            date_picker_year: 2026,
+            date_picker_month: 12,
         }
     }
 }
@@ -359,6 +403,18 @@ impl AppState {
             validation_col: 0,
             validation_rule: ValidationRule::None,
             freeze_header: false,
+            freeze_first_col: false,
+            zebra_striping: true,
+            grid_lines: GridLinesMode::Both,
+            group_by_col: None,
+            group_by_col_2: None,
+            collapsed_groups: HashSet::new(),
+            sort_original_rows: None,
+            row_page: 0,
+            choice_menu_pos: None,
+            date_picker_pos: None,
+            date_picker_year: 2026,
+            date_picker_month: 12,
         }
     }
 
@@ -368,6 +424,8 @@ impl AppState {
             ribbon_tab: self.ribbon_tab,
             active_tab_id: self.active_tab_id.clone(),
             zoom: self.zoom,
+            zebra_striping: self.zebra_striping,
+            grid_lines: self.grid_lines,
             ribbon_config: self.ribbon_config.clone(),
         }
         .save();
@@ -749,7 +807,16 @@ impl AppState {
             CommandId::DataValidation => self.toggle_popover(PopoverKind::ValidationMenu),
             CommandId::SubtotalRow => self.add_subtotal_active(),
             CommandId::FreezeHeader => self.toggle_freeze_header(),
+            CommandId::FreezeFirstCol => self.toggle_freeze_first_col(),
             CommandId::ColumnStats => self.show_column_stats_toast(),
+            CommandId::GroupRows => self.toggle_popover(PopoverKind::GroupMenu),
+            CommandId::AutoFitCol => self.auto_fit_active_col(),
+            CommandId::AutoFitAllCols => self.auto_fit_all_cols(),
+            CommandId::MoveColLeft => self.move_active_col(-1),
+            CommandId::MoveColRight => self.move_active_col(1),
+            CommandId::ZebraStriping => self.toggle_zebra_striping(),
+            CommandId::CycleGridLines => self.cycle_grid_lines(),
+            CommandId::CopyWithHeaders => self.copy_active_with_headers(true),
             CommandId::AddChart => self.add_chart_from_selection(),
             CommandId::ToggleCharts => {
                 if self.workbook.active().charts.is_empty() && !self.show_charts {
@@ -790,6 +857,9 @@ impl AppState {
             CommandId::ToggleFilter => self.filter_enabled,
             CommandId::DataValidation => self.validation_rule != ValidationRule::None || self.popover == PopoverKind::ValidationMenu,
             CommandId::FreezeHeader => self.freeze_header,
+            CommandId::FreezeFirstCol => self.freeze_first_col,
+            CommandId::ZebraStriping => self.zebra_striping,
+            CommandId::GroupRows => self.group_by_col.is_some() || self.popover == PopoverKind::GroupMenu,
             CommandId::ToggleCharts => self.show_charts,
             CommandId::ToggleSidebar => self.sidebar_open,
             CommandId::RibbonFull => self.ribbon_mode == RibbonMode::Full,
@@ -809,6 +879,9 @@ impl AppState {
 
     pub fn sort_col(&mut self, col: usize, ascending: bool) {
         self.push_undo();
+        if self.sort_original_rows.is_none() {
+            self.sort_original_rows = Some(self.workbook.active().snapshot_data_rows());
+        }
         let hdr = self.workbook.active().display_text(CellPos::new(col, 0));
         let col_name = if hdr.is_empty() { crate::formula::col_to_letters(col) } else { hdr };
         self.workbook.active_mut().sort_by_column(col, ascending);
@@ -817,6 +890,211 @@ impl AppState {
         self.persist();
         let dir = if ascending { "A–Z" } else { "Z–A" };
         self.status_toast = Some(format!("Sorted by \"{col_name}\" ({dir})"));
+    }
+
+    /// 3-state sort cycle: Unsorted -> Ascending -> Descending -> Original Order.
+    pub fn cycle_sort_col(&mut self, col: usize) {
+        match self.sort_state {
+            Some((sc, true)) if sc == col => self.sort_col(col, false),
+            Some((sc, false)) if sc == col => self.clear_sort(),
+            _ => self.sort_col(col, true),
+        }
+    }
+
+    pub fn clear_sort(&mut self) {
+        if let Some(orig) = self.sort_original_rows.take() {
+            self.push_undo();
+            self.workbook.active_mut().restore_data_rows(&orig);
+            self.sort_state = None;
+            self.sync_editors_from_active();
+            self.persist();
+            self.status_toast = Some("Restored original row order".into());
+        } else {
+            self.sort_state = None;
+        }
+    }
+
+    pub fn toggle_freeze_first_col(&mut self) {
+        self.freeze_first_col = !self.freeze_first_col;
+        self.status_toast = Some(if self.freeze_first_col {
+            "First column pinned".into()
+        } else {
+            "First column unpinned".into()
+        });
+    }
+
+    pub fn toggle_zebra_striping(&mut self) {
+        self.zebra_striping = !self.zebra_striping;
+        self.save_prefs();
+    }
+
+    pub fn cycle_grid_lines(&mut self) {
+        self.grid_lines = self.grid_lines.next();
+        self.save_prefs();
+        self.status_toast = Some(format!("Grid lines: {}", self.grid_lines.label()));
+    }
+
+    pub fn auto_fit_active_col(&mut self) {
+        self.push_undo();
+        let col = self.active.col;
+        let pad = if self.filter_enabled { 20.0 } else { 0.0 };
+        let w = self.workbook.active_mut().auto_fit_column(col, pad);
+        self.persist();
+        self.status_toast = Some(format!(
+            "Auto-fit column {} ({:.0}px)",
+            crate::formula::col_to_letters(col),
+            w
+        ));
+    }
+
+    pub fn auto_fit_all_cols(&mut self) {
+        self.push_undo();
+        let pad = if self.filter_enabled { 20.0 } else { 0.0 };
+        self.workbook.active_mut().auto_fit_all_columns(pad);
+        self.persist();
+        self.status_toast = Some("Auto-fit all columns".into());
+    }
+
+    pub fn resize_col(&mut self, col: usize, delta: f32) {
+        self.push_undo();
+        let cur = self.workbook.active().col_width(col);
+        self.workbook.active_mut().set_col_width(col, cur + delta);
+        self.persist();
+    }
+
+    pub fn move_active_col(&mut self, delta: isize) {
+        let from = self.active.col;
+        let to_i = from as isize + delta;
+        let max_c = self.workbook.active().col_count;
+        if to_i < 0 || (to_i as usize) >= max_c {
+            return;
+        }
+        let to = to_i as usize;
+        self.push_undo();
+        self.workbook.active_mut().move_column(from, to);
+        self.active.col = to;
+        self.sel_end.col = to;
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(format!(
+            "Moved column {} → {}",
+            crate::formula::col_to_letters(from),
+            crate::formula::col_to_letters(to)
+        ));
+    }
+
+    pub fn set_group_by(&mut self, primary: Option<usize>, secondary: Option<usize>) {
+        self.group_by_col = primary;
+        self.group_by_col_2 = if primary.is_some() && secondary != primary {
+            secondary
+        } else {
+            None
+        };
+        self.collapsed_groups.clear();
+        self.popover = PopoverKind::None;
+        if let Some(c) = primary {
+            let hdr = self.workbook.active().display_text(CellPos::new(c, 0));
+            let name = if hdr.is_empty() { crate::formula::col_to_letters(c) } else { hdr };
+            self.status_toast = Some(format!("Grouped rows by \"{name}\""));
+        } else {
+            self.status_toast = Some("Grouping cleared".into());
+        }
+    }
+
+    pub fn toggle_group_collapsed(&mut self, key: String) {
+        if !self.collapsed_groups.remove(&key) {
+            self.collapsed_groups.insert(key);
+        }
+    }
+
+    pub fn expand_all_groups(&mut self) {
+        self.collapsed_groups.clear();
+    }
+
+    pub fn collapse_all_groups(&mut self, keys: Vec<String>) {
+        self.collapsed_groups = keys.into_iter().collect();
+    }
+
+    pub fn toggle_bool_at(&mut self, pos: CellPos) {
+        let raw = self.workbook.active().get_raw(pos).trim().to_ascii_uppercase();
+        let next = if raw == "TRUE" { "FALSE" } else { "TRUE" };
+        self.push_undo();
+        self.workbook.active_mut().set_raw(pos, next.into());
+        if self.active == pos {
+            self.formula_edit = TextEdit::new(next);
+        }
+        self.persist();
+    }
+
+    pub fn open_cell_choice_menu(&mut self, pos: CellPos) {
+        self.select_cell(pos, false);
+        self.choice_menu_pos = Some(pos);
+        self.popover = PopoverKind::CellChoiceMenu;
+    }
+
+    pub fn apply_cell_choice(&mut self, value: String) {
+        if let Some(pos) = self.choice_menu_pos.take() {
+            self.push_undo();
+            self.workbook.active_mut().set_raw(pos, value.clone());
+            self.formula_edit = TextEdit::new(value);
+            self.persist();
+        }
+        self.popover = PopoverKind::None;
+    }
+
+    pub fn open_date_picker(&mut self, pos: CellPos) {
+        self.select_cell(pos, false);
+        let sheet = self.workbook.active();
+        let serial = match sheet.get_value(pos) {
+            crate::formula::Value::Number(n) if n > 1.0 => Some(n),
+            _ => crate::formula::parse_date_text(sheet.get_raw(pos)),
+        }
+        .unwrap_or_else(crate::formula::now_serial);
+        let (y, m, _) = crate::formula::date_civil(serial).unwrap_or((2026, 12, 24));
+        self.date_picker_pos = Some(pos);
+        self.date_picker_year = y;
+        self.date_picker_month = m;
+        self.popover = PopoverKind::DatePickerMenu;
+    }
+
+    pub fn shift_date_picker_month(&mut self, delta: i64) {
+        let total = self.date_picker_year * 12 + (self.date_picker_month - 1) + delta;
+        self.date_picker_year = total.div_euclid(12);
+        self.date_picker_month = total.rem_euclid(12) + 1;
+    }
+
+    pub fn pick_date(&mut self, y: i64, m: i64, d: i64) {
+        let Some(pos) = self.date_picker_pos.take() else { return };
+        let iso = format!("{y:04}-{m:02}-{d:02}");
+        self.push_undo();
+        let sheet = self.workbook.active_mut();
+        sheet.update_style(pos, |st| st.format = NumberFormat::Date);
+        sheet.set_raw(pos, iso.clone());
+        self.formula_edit = TextEdit::new(iso);
+        self.persist();
+        self.popover = PopoverKind::None;
+    }
+
+    pub fn pick_today(&mut self) {
+        let (y, m, d) = crate::formula::date_civil(crate::formula::now_serial()).unwrap_or((2026, 12, 24));
+        self.pick_date(y, m, d);
+    }
+
+    pub fn clear_picked_date(&mut self) {
+        if let Some(pos) = self.date_picker_pos.take() {
+            self.push_undo();
+            self.workbook.active_mut().set_raw(pos, String::new());
+            self.formula_edit = TextEdit::new("");
+            self.persist();
+        }
+        self.popover = PopoverKind::None;
+    }
+
+    pub fn row_page_step(&mut self, delta: isize) {
+        let total = self.workbook.active().row_count;
+        let max_page = total.saturating_sub(1) / 100;
+        let next = (self.row_page as isize + delta).clamp(0, max_page as isize) as usize;
+        self.row_page = next;
     }
 
     pub fn toggle_filter(&mut self) {
@@ -1573,6 +1851,11 @@ impl AppState {
         self.column_filters.clear();
         self.filter_text.clear();
         self.sort_state = None;
+        self.sort_original_rows = None;
+        self.group_by_col = None;
+        self.group_by_col_2 = None;
+        self.collapsed_groups.clear();
+        self.row_page = 0;
         self.sync_editors_from_active();
     }
 
@@ -1591,6 +1874,11 @@ impl AppState {
         self.column_filters.clear();
         self.filter_text.clear();
         self.sort_state = None;
+        self.sort_original_rows = None;
+        self.group_by_col = None;
+        self.group_by_col_2 = None;
+        self.collapsed_groups.clear();
+        self.row_page = 0;
         self.sync_editors_from_active();
         self.persist();
     }
@@ -2010,13 +2298,56 @@ impl AppState {
     }
 
     pub fn copy_active(&mut self) {
+        self.copy_active_with_headers(false);
+    }
+
+    pub fn copy_active_with_headers(&mut self, include_headers: bool) {
+        let (a, b) = self.selected_bounds();
         let sheet = self.workbook.active();
         let raw = sheet.get_raw(self.active).to_string();
         let style = sheet.get_style(self.active);
         self.clipboard = Some((raw, style, self.active));
+        let tsv = sheet.range_to_tsv(a, b, include_headers);
+        let _ = write_os_clipboard(&tsv);
+        let rows = b.row - a.row + 1;
+        let cols = b.col - a.col + 1;
+        if rows > 1 || cols > 1 || include_headers {
+            self.status_toast = Some(if include_headers {
+                format!("Copied {rows}×{cols} with headers")
+            } else {
+                format!("Copied {rows}×{cols} range")
+            });
+        }
     }
 
     pub fn paste_active(&mut self) {
+        if let Some(os_text) = read_os_clipboard() {
+            let trimmed = os_text.trim_end_matches(&['\r', '\n'][..]);
+            if trimmed.contains('\t') || trimmed.contains('\n') {
+                self.push_undo();
+                let base_c = self.active.col;
+                let base_r = self.active.row;
+                let sheet = self.workbook.active_mut();
+                for (dr, line) in trimmed.split('\n').enumerate() {
+                    let r = base_r + dr;
+                    if r >= sheet.row_count {
+                        sheet.row_count = r + 10;
+                    }
+                    for (dc, cell_val) in line.trim_end_matches('\r').split('\t').enumerate() {
+                        let c = base_c + dc;
+                        if c >= sheet.col_count {
+                            sheet.col_count = c + 4;
+                            sheet.col_widths.resize(sheet.col_count, 118.0);
+                        }
+                        sheet.set_cell(c, r, cell_val.to_string(), sheet.get_style(CellPos::new(c, r)));
+                    }
+                }
+                sheet.recalc();
+                self.sync_editors_from_active();
+                self.persist();
+                return;
+            }
+        }
         let Some((raw, style, src)) = self.clipboard.clone() else { return };
         self.push_undo();
         let dc = self.active.col as isize - src.col as isize;
@@ -2356,5 +2687,85 @@ impl AppState {
             return extract_refs(&self.formula_edit.text);
         }
         Vec::new()
+    }
+}
+
+fn write_os_clipboard(text: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::Write;
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let Ok(mut child) = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "[Console]::InputEncoding=[System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return false;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        child.wait().map(|st| st.success()).unwrap_or(false)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() else {
+            return false;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        child.wait().map(|st| st.success()).unwrap_or(false)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = text;
+        false
+    }
+}
+
+fn read_os_clipboard() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&out.stdout).to_string();
+        (!s.is_empty()).then_some(s)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("pbpaste").output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&out.stdout).to_string();
+        (!s.is_empty()).then_some(s)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        None
     }
 }

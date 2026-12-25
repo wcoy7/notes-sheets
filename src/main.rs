@@ -29,6 +29,7 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Command(c) if *c == 'b' => { s.toggle_bold(); return true; }
             Key::Command(c) if *c == 'i' => { s.toggle_italic(); return true; }
             Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
+            Key::Command(c) if *c == 'c' && ev.mods.shift => { s.copy_active_with_headers(true); return true; }
             Key::Command(c) if *c == 'c' => { s.copy_active(); return true; }
             Key::Command(c) if *c == 'v' => { s.paste_active(); return true; }
             Key::Command(c) if *c == 'y' => { s.redo(); return true; }
@@ -81,6 +82,13 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => {
+            if t == " " {
+                let raw = s.workbook.active().get_raw(s.active).trim().to_ascii_uppercase();
+                if raw == "TRUE" || raw == "FALSE" {
+                    s.toggle_bool_at(s.active);
+                    return true;
+                }
+            }
             if !t.is_empty() && t.chars().all(|c| !c.is_control()) {
                 s.formula_edit = TextEdit::new(t.clone());
                 s.editing_cell = true;
@@ -241,6 +249,22 @@ fn scene_data_autofilter(s: &mut AppState) {
     s.open_column_filter_menu(0);
 }
 
+fn scene_data_grouped(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.set_ribbon_tab_id("data".into());
+    s.set_group_by(Some(0), None);
+}
+
+fn scene_date_picker(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.active = CellPos::new(0, 1);
+    s.sel_end = s.active;
+    s.workbook.active_mut().update_style(s.active, |st| st.format = crate::model::NumberFormat::Date);
+    s.open_date_picker(s.active);
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -269,6 +293,8 @@ fn main() {
             ("ribbon-data", scene_ribbon_data),
             ("ribbon-data-filter", scene_ribbon_data_filter),
             ("data-autofilter", scene_data_autofilter),
+            ("data-grouped", scene_data_grouped),
+            ("date-picker", scene_date_picker),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

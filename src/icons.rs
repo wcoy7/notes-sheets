@@ -438,3 +438,27 @@ pub static CSV_FILE: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M6 3.5h8l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 20V5a1.5 1.5 0 0 1 1-1.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.5 13h7M8.5 16.5h7M12 11v7.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#,
 };
+
+pub static ZEBRA: Icon = Icon {
+    name: "ns-zebra",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="8" width="17" height="3.5" fill="currentColor" fill-opacity="0.28"/><rect x="3.5" y="15" width="17" height="3.5" fill="currentColor" fill-opacity="0.28"/>"#,
+};
+
+pub static FREEZE_COL: Icon = Icon {
+    name: "ns-freeze-col",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="4.5" width="5.5" height="15" rx="1.5" fill="currentColor" fill-opacity="0.25"/><line x1="9" y1="4.5" x2="9" y2="19.5" stroke="currentColor" stroke-width="1.8"/>"#,
+};
+
+pub static AUTOFIT: Icon = Icon {
+    name: "ns-autofit",
+    view: 24.0,
+    body: r#"<line x1="4" y1="5" x2="4" y2="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="20" y1="5" x2="20" y2="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 12h9M10 9l-3 3 3 3M14 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+pub static GROUP_ROWS: Icon = Icon {
+    name: "ns-group-rows",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="4.5" width="17" height="4" rx="1" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="8.5" x2="6.5" y2="18.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><line x1="9.5" y1="12.5" x2="19" y2="12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><line x1="9.5" y1="17" x2="17" y2="17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+};

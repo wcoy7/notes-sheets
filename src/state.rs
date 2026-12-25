@@ -1,5 +1,7 @@
+use crate::excel::parse_excel_file;
 use crate::formula::{CellPos, extract_refs, shift_formula_refs};
-use crate::model::{CellStyle, ChartKind, ChartSpec, CustomTemplate, HAlign, NumberFormat, ValidationRule, Workbook, parse_csv};
+use crate::model::{CellStyle, ChartKind, ChartSpec, CustomTemplate, HAlign, NumberFormat, Sheet, ValidationRule, Workbook, parse_csv};
+use crate::numbers::parse_numbers_file;
 use crate::qfx::{guess_category, parse_qfx};
 use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig};
 use crate::samples::default_workbook;
@@ -2031,65 +2033,155 @@ impl AppState {
         self.persist();
     }
 
-    pub fn import_qfx_dialog(&mut self) {
-        self.popover = PopoverKind::None;
+    fn pick_file_dialog(title: &str, win_filter: &str, mac_types: &[&str]) -> Option<PathBuf> {
         let output = {
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                let script = format!(
+                    "Add-Type -AssemblyName System.Windows.Forms; \
+                     $d = New-Object System.Windows.Forms.OpenFileDialog; \
+                     $d.Title = '{}'; \
+                     $d.Filter = '{}'; \
+                     if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
+                     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                     Write-Output $d.FileName }}",
+                    title.replace('\'', "''"),
+                    win_filter.replace('\'', "''"),
+                );
                 std::process::Command::new("powershell.exe")
-                    .args([
-                        "-NoProfile",
-                        "-Sta",
-                        "-Command",
-                        concat!(
-                            "Add-Type -AssemblyName System.Windows.Forms; ",
-                            "$d = New-Object System.Windows.Forms.OpenFileDialog; ",
-                            "$d.Title = 'Import QFX / OFX Bank Statement'; ",
-                            "$d.Filter = 'QFX / OFX Files (*.qfx;*.ofx)|*.qfx;*.ofx|All Files (*.*)|*.*'; ",
-                            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
-                            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
-                            "Write-Output $d.FileName }"
-                        ),
-                    ])
+                    .args(["-NoProfile", "-Sta", "-Command", &script])
                     .creation_flags(CREATE_NO_WINDOW)
                     .output()
             }
             #[cfg(target_os = "macos")]
             {
+                let _ = win_filter;
+                let prompt = title.replace('"', "\\\"");
+                let script = if mac_types.is_empty() {
+                    format!(r#"POSIX path of (choose file with prompt "{prompt}")"#)
+                } else {
+                    let list = mac_types
+                        .iter()
+                        .map(|t| format!("\"{t}\""))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(r#"POSIX path of (choose file of type {{{list}}} with prompt "{prompt}")"#)
+                };
                 std::process::Command::new("osascript")
-                    .args([
-                        "-e",
-                        r#"POSIX path of (choose file with prompt "Import QFX / OFX Bank Statement")"#,
-                    ])
+                    .args(["-e", &script])
                     .output()
             }
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             {
+                let _ = (title, win_filter, mac_types);
                 Err(std::io::Error::new(
                     std::io::ErrorKind::Unsupported,
                     "File dialog not implemented on this OS",
                 ))
             }
         };
-        let Ok(out) = output else {
-            self.status_toast = Some("Could not open file picker".into());
-            return;
-        };
+        let out = output.ok()?;
         if !out.status.success() {
-            return;
+            return None;
         }
         let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if path_str.is_empty() {
+            return None;
+        }
+        Some(PathBuf::from(path_str))
+    }
+
+    fn insert_imported_sheets(&mut self, mut sheets: Vec<Sheet>, source_name: &str) {
+        if sheets.is_empty() {
+            self.status_toast = Some(format!("No sheets found in {source_name}"));
             return;
         }
-        let path = std::path::Path::new(&path_str);
+        self.push_undo();
+        let active_regular_folder = self.workbook.active_folder.filter(|fid| {
+            self.workbook.folders.iter().any(|f| f.id == *fid && !f.is_smart)
+        });
+        let count = sheets.len();
+        let first_id = sheets[0].id;
+        for (i, mut sheet) in sheets.drain(..).enumerate() {
+            sheet.folder_id = active_regular_folder;
+            sheet.recalc();
+            self.workbook.next_id = self.workbook.next_id.max(sheet.id + 1);
+            self.workbook.sheets.insert(i, sheet);
+        }
+        self.workbook.active_id = first_id;
+        self.active = CellPos::new(0, 0);
+        self.sel_end = self.active;
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(if count == 1 {
+            format!("Imported {source_name}")
+        } else {
+            format!("Imported {count} sheets from {source_name}")
+        });
+    }
+
+    pub fn import_excel_dialog(&mut self) {
+        self.popover = PopoverKind::None;
+        let Some(path) = Self::pick_file_dialog(
+            "Import Excel Workbook",
+            "Excel Files (*.xlsx;*.xls;*.xlsm;*.xlsb;*.ods)|*.xlsx;*.xls;*.xlsm;*.xlsb;*.ods|All Files (*.*)|*.*",
+            &["xlsx", "xls", "xlsm", "xlsb", "ods"],
+        ) else {
+            return;
+        };
+        self.import_excel_path(&path);
+    }
+
+    pub fn import_excel_path(&mut self, path: &std::path::Path) {
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "workbook.xlsx".into());
+        match parse_excel_file(path, self.workbook.next_id) {
+            Ok(sheets) => self.insert_imported_sheets(sheets, &file_name),
+            Err(err) => self.status_toast = Some(err),
+        }
+    }
+
+    pub fn import_numbers_dialog(&mut self) {
+        self.popover = PopoverKind::None;
+        let Some(path) = Self::pick_file_dialog(
+            "Import Apple Numbers File",
+            "Apple Numbers Files (*.numbers)|*.numbers|All Files (*.*)|*.*",
+            &["com.apple.iwork.numbers.numbers", "com.apple.iwork.numbers.sffnumbers", "numbers"],
+        ) else {
+            return;
+        };
+        self.import_numbers_path(&path);
+    }
+
+    pub fn import_numbers_path(&mut self, path: &std::path::Path) {
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "document.numbers".into());
+        match parse_numbers_file(path, self.workbook.next_id) {
+            Ok(sheets) => self.insert_imported_sheets(sheets, &file_name),
+            Err(err) => self.status_toast = Some(err),
+        }
+    }
+
+    pub fn import_qfx_dialog(&mut self) {
+        self.popover = PopoverKind::None;
+        let Some(path) = Self::pick_file_dialog(
+            "Import QFX / OFX Bank Statement",
+            "QFX / OFX Files (*.qfx;*.ofx)|*.qfx;*.ofx|All Files (*.*)|*.*",
+            &[],
+        ) else {
+            return;
+        };
         let file_name = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "statement.qfx".into());
-        let Ok(content) = std::fs::read_to_string(path) else {
+        let Ok(content) = std::fs::read_to_string(&path) else {
             self.status_toast = Some(format!("Failed to read {file_name}"));
             return;
         };

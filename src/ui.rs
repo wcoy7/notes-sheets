@@ -2314,6 +2314,8 @@ fn popover_overlay(s: &AppState) -> El {
                     s.popover = PopoverKind::None;
                 }))
                 .child(menu_item("m-dup", "Duplicate Sheet", false).on_press(|s: &mut AppState| s.duplicate_active_sheet()))
+                .child(menu_item("m-excel", "Import Excel (.xlsx / .xls)…", false).on_press(|s: &mut AppState| s.import_excel_dialog()))
+                .child(menu_item("m-numbers", "Import Apple Numbers…", false).on_press(|s: &mut AppState| s.import_numbers_dialog()))
                 .child(menu_item("m-qfx", "Import QFX / OFX…", false).on_press(|s: &mut AppState| s.import_qfx_dialog()))
                 .child(menu_item("m-csv", "Export CSV", false).on_press(|s: &mut AppState| s.export_active_csv()))
                 .child(menu_item("m-customize", "Customize Ribbon…", false).on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::Ribbon)))

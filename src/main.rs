@@ -1,9 +1,11 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+mod excel;
 mod formula;
 mod icons;
 mod model;
+mod numbers;
 mod qfx;
 mod ribbon;
 mod samples;

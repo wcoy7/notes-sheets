@@ -5,6 +5,7 @@ mod formula;
 mod icons;
 mod model;
 mod qfx;
+mod ribbon;
 mod samples;
 mod state;
 mod sync;
@@ -12,7 +13,8 @@ mod ui;
 
 use formula::CellPos;
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx};
-use state::{AppState, PopoverKind};
+use state::{AppState, PopoverKind, RibbonMode, RibbonTab};
+use ribbon::CustomizePane;
 
 fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.text_focused() {
@@ -28,6 +30,8 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Command(c) if *c == 'c' => { s.copy_active(); return true; }
             Key::Command(c) if *c == 'v' => { s.paste_active(); return true; }
             Key::Command(c) if *c == 'y' => { s.redo(); return true; }
+            Key::Command(c) if *c == 'r' && ev.mods.shift => { s.cycle_ribbon_mode(); return true; }
+            Key::Command(c) if *c == 's' => { s.save_now(); return true; }
             Key::Command(c) if *c == 'z' => {
                 if ev.mods.shift { s.redo(); } else { s.undo(); }
                 return true;
@@ -39,6 +43,10 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let shift = ev.mods.shift;
     match &ev.key {
         Key::Escape => {
+            if s.show_customize_modal {
+                s.close_customize_modal();
+                return true;
+            }
             if s.show_templates_modal {
                 s.close_templates_modal();
                 return true;
@@ -164,6 +172,65 @@ fn scene_sync_menu(s: &mut AppState) {
     s.popover = PopoverKind::SyncMenu;
 }
 
+fn scene_ribbon_icons(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.ribbon_mode = RibbonMode::Icons;
+}
+
+fn scene_ribbon_hidden(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.ribbon_mode = RibbonMode::Hidden;
+}
+
+fn scene_ribbon_menu(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.popover = PopoverKind::RibbonModeMenu;
+}
+
+fn scene_ribbon_insert(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.ribbon_tab = RibbonTab::Insert;
+    s.active_tab_id = "insert".into();
+    s.show_charts = true;
+}
+
+fn scene_ribbon_view(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.ribbon_tab = RibbonTab::View;
+    s.active_tab_id = "view".into();
+}
+
+fn scene_customize_ribbon(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.open_customize_modal(CustomizePane::Ribbon);
+}
+
+fn scene_customize_qat(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(2);
+    s.open_customize_modal(CustomizePane::QuickAccess);
+}
+
+fn scene_ribbon_data(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.set_ribbon_tab_id("data".into());
+}
+
+fn scene_ribbon_data_filter(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.set_ribbon_tab_id("data".into());
+    s.filter_enabled = true;
+    s.filter_col = 0;
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -182,6 +249,15 @@ fn main() {
             ("biweekly", scene_biweekly),
             ("charts", scene_charts),
             ("sync-menu", scene_sync_menu),
+            ("ribbon-icons", scene_ribbon_icons),
+            ("ribbon-hidden", scene_ribbon_hidden),
+            ("ribbon-menu", scene_ribbon_menu),
+            ("ribbon-insert", scene_ribbon_insert),
+            ("ribbon-view", scene_ribbon_view),
+            ("customize-ribbon", scene_customize_ribbon),
+            ("customize-qat", scene_customize_qat),
+            ("ribbon-data", scene_ribbon_data),
+            ("ribbon-data-filter", scene_ribbon_data_filter),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

@@ -1,10 +1,159 @@
 use crate::formula::{CellPos, extract_refs, shift_formula_refs};
-use crate::model::{CellStyle, ChartKind, ChartSpec, CustomTemplate, HAlign, NumberFormat, Workbook};
+use crate::model::{CellStyle, ChartKind, ChartSpec, CustomTemplate, HAlign, NumberFormat, ValidationRule, Workbook, parse_csv};
 use crate::qfx::{guess_category, parse_qfx};
+use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig};
 use crate::samples::default_workbook;
 use crate::sync::{self, Msg as SyncMsg, Snapshot as SyncSnapshot, SyncConfig, SyncEvent, SyncHandle, To as SyncTo};
 use rune::{TextEdit, Tx};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RibbonMode {
+    #[default]
+    Full,
+    Icons,
+    Hidden,
+}
+
+#[allow(dead_code)]
+impl RibbonMode {
+    pub fn label(&self) -> &'static str {
+        match self {
+            RibbonMode::Full => "Full Ribbon",
+            RibbonMode::Icons => "Icons Only",
+            RibbonMode::Hidden => "Hidden",
+        }
+    }
+
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            RibbonMode::Full => "Full",
+            RibbonMode::Icons => "Icons",
+            RibbonMode::Hidden => "Hidden",
+        }
+    }
+
+    pub fn next(&self) -> RibbonMode {
+        match self {
+            RibbonMode::Full => RibbonMode::Icons,
+            RibbonMode::Icons => RibbonMode::Hidden,
+            RibbonMode::Hidden => RibbonMode::Full,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RibbonTab {
+    File,
+    #[default]
+    Home,
+    Insert,
+    Formulas,
+    Data,
+    View,
+}
+
+#[allow(dead_code)]
+impl RibbonTab {
+    pub const ALL: &'static [RibbonTab] = &[
+        RibbonTab::File,
+        RibbonTab::Home,
+        RibbonTab::Insert,
+        RibbonTab::Formulas,
+        RibbonTab::Data,
+        RibbonTab::View,
+    ];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            RibbonTab::File => "File",
+            RibbonTab::Home => "Home",
+            RibbonTab::Insert => "Insert",
+            RibbonTab::Formulas => "Formulas",
+            RibbonTab::Data => "Data",
+            RibbonTab::View => "View",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UiPrefs {
+    #[serde(default)]
+    pub ribbon_mode: RibbonMode,
+    #[serde(default)]
+    pub ribbon_tab: RibbonTab,
+    #[serde(default = "default_tab_id")]
+    pub active_tab_id: String,
+    #[serde(default = "default_zoom")]
+    pub zoom: f32,
+    #[serde(default)]
+    pub ribbon_config: RibbonConfig,
+}
+
+fn default_tab_id() -> String {
+    "home".into()
+}
+
+fn default_zoom() -> f32 {
+    1.0
+}
+
+impl Default for UiPrefs {
+    fn default() -> Self {
+        Self {
+            ribbon_mode: RibbonMode::Full,
+            ribbon_tab: RibbonTab::Home,
+            active_tab_id: default_tab_id(),
+            zoom: 1.0,
+            ribbon_config: RibbonConfig::default(),
+        }
+    }
+}
+
+impl UiPrefs {
+    pub fn storage_path() -> Option<PathBuf> {
+        Workbook::storage_path().and_then(|p| p.parent().map(|d| d.join("prefs.json")))
+    }
+
+    pub fn load() -> Self {
+        let Some(path) = Self::storage_path() else {
+            return Self::default();
+        };
+        let Ok(data) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        let mut prefs: Self = serde_json::from_str(&data).unwrap_or_default();
+        prefs.zoom = prefs.zoom.clamp(0.8, 1.5);
+        // Ensure upgraded prefs.json automatically picks up the new built-in Data tab
+        if !prefs.ribbon_config.tabs.iter().any(|t| t.id == "data") {
+            let data_tab = crate::ribbon::RibbonTabConfig {
+                id: "data".into(),
+                label: "Data".into(),
+                visible: true,
+                builtin: Some(RibbonTab::Data),
+                groups: crate::ribbon::default_groups_for("data").unwrap_or_default(),
+            };
+            if let Some(pos) = prefs.ribbon_config.tabs.iter().position(|t| t.id == "view") {
+                prefs.ribbon_config.tabs.insert(pos, data_tab);
+            } else {
+                prefs.ribbon_config.tabs.push(data_tab);
+            }
+        }
+        prefs
+    }
+
+    pub fn save(&self) {
+        let Some(path) = Self::storage_path() else { return };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopoverKind {
@@ -15,6 +164,9 @@ pub enum PopoverKind {
     FunctionsMenu,
     MoreMenu,
     SyncMenu,
+    RibbonModeMenu,
+    RibbonModeStatusMenu,
+    ValidationMenu,
 }
 
 pub struct AppState {
@@ -44,14 +196,40 @@ pub struct AppState {
     pub sync_trouble: Option<String>,
     pub sync_drives: Vec<(String, PathBuf)>,
     pub sync_handle: Option<SyncHandle>,
+    pub ribbon_mode: RibbonMode,
+    pub ribbon_tab: RibbonTab,
+    pub active_tab_id: String,
+    pub zoom: f32,
+    pub ribbon_config: RibbonConfig,
+    pub show_customize_modal: bool,
+    pub customize_pane: CustomizePane,
+    pub customize_draft: Option<RibbonConfig>,
+    pub customize_category: CommandCategory,
+    pub customize_show_cat_menu: bool,
+    pub customize_show_more_menu: bool,
+    pub customize_search: TextEdit,
+    pub customize_selected_cmd: Option<CommandId>,
+    pub customize_target: Option<CustomizeTarget>,
+    pub customize_expanded_tabs: BTreeSet<String>,
+    pub customize_expanded_groups: BTreeSet<String>,
+    // Data tab live tools state
+    pub filter_enabled: bool,
+    pub filter_col: usize,
+    pub filter_edit: TextEdit,
+    pub validation_col: usize,
+    pub validation_rule: ValidationRule,
+    pub freeze_header: bool,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         let workbook = Workbook::load_from_disk().unwrap_or_else(default_workbook);
+        let prefs = UiPrefs::load();
         let active = CellPos::new(0, 0);
         let raw = workbook.active().get_raw(active).to_string();
         let title = workbook.active().title.clone();
+        let mut expanded_tabs = BTreeSet::new();
+        expanded_tabs.insert("home".into());
         Self {
             workbook,
             sidebar_open: true,
@@ -79,6 +257,28 @@ impl Default for AppState {
             sync_trouble: None,
             sync_drives: sync::drives(),
             sync_handle: None,
+            ribbon_mode: prefs.ribbon_mode,
+            ribbon_tab: prefs.ribbon_tab,
+            active_tab_id: prefs.active_tab_id,
+            zoom: prefs.zoom,
+            ribbon_config: prefs.ribbon_config,
+            show_customize_modal: false,
+            customize_pane: CustomizePane::Ribbon,
+            customize_draft: None,
+            customize_category: CommandCategory::Popular,
+            customize_show_cat_menu: false,
+            customize_show_more_menu: false,
+            customize_search: TextEdit::new(""),
+            customize_selected_cmd: Some(CommandId::AutoSum),
+            customize_target: Some(CustomizeTarget::Tab(1)),
+            customize_expanded_tabs: expanded_tabs,
+            customize_expanded_groups: BTreeSet::new(),
+            filter_enabled: false,
+            filter_col: 0,
+            filter_edit: TextEdit::new(""),
+            validation_col: 0,
+            validation_rule: ValidationRule::None,
+            freeze_header: false,
         }
     }
 }
@@ -90,6 +290,8 @@ impl AppState {
         let active = CellPos::new(0, 0);
         let raw = workbook.active().get_raw(active).to_string();
         let title = workbook.active().title.clone();
+        let mut expanded_tabs = BTreeSet::new();
+        expanded_tabs.insert("home".into());
         Self {
             workbook,
             sidebar_open: true,
@@ -117,7 +319,859 @@ impl AppState {
             sync_trouble: None,
             sync_drives: Vec::new(),
             sync_handle: None,
+            ribbon_mode: RibbonMode::Full,
+            ribbon_tab: RibbonTab::Home,
+            active_tab_id: "home".into(),
+            zoom: 1.0,
+            ribbon_config: RibbonConfig::default(),
+            show_customize_modal: false,
+            customize_pane: CustomizePane::Ribbon,
+            customize_draft: None,
+            customize_category: CommandCategory::Popular,
+            customize_show_cat_menu: false,
+            customize_show_more_menu: false,
+            customize_search: TextEdit::new(""),
+            customize_selected_cmd: Some(CommandId::AutoSum),
+            customize_target: Some(CustomizeTarget::Tab(1)),
+            customize_expanded_tabs: expanded_tabs,
+            customize_expanded_groups: BTreeSet::new(),
+            filter_enabled: false,
+            filter_col: 0,
+            filter_edit: TextEdit::new(""),
+            validation_col: 0,
+            validation_rule: ValidationRule::None,
+            freeze_header: false,
         }
+    }
+
+    pub fn save_prefs(&self) {
+        UiPrefs {
+            ribbon_mode: self.ribbon_mode,
+            ribbon_tab: self.ribbon_tab,
+            active_tab_id: self.active_tab_id.clone(),
+            zoom: self.zoom,
+            ribbon_config: self.ribbon_config.clone(),
+        }
+        .save();
+    }
+
+    pub fn set_ribbon_mode(&mut self, mode: RibbonMode) {
+        self.ribbon_mode = mode;
+        self.popover = PopoverKind::None;
+        self.save_prefs();
+    }
+
+    #[allow(dead_code)]
+    pub fn cycle_ribbon_mode(&mut self) {
+        self.set_ribbon_mode(self.ribbon_mode.next());
+    }
+
+    #[allow(dead_code)]
+    pub fn set_ribbon_tab(&mut self, tab: RibbonTab) {
+        self.ribbon_tab = tab;
+        self.active_tab_id = match tab {
+            RibbonTab::File => "file".into(),
+            RibbonTab::Home => "home".into(),
+            RibbonTab::Insert => "insert".into(),
+            RibbonTab::Formulas => "formulas".into(),
+            RibbonTab::Data => "data".into(),
+            RibbonTab::View => "view".into(),
+        };
+        self.ribbon_mode = RibbonMode::Full;
+        self.popover = PopoverKind::None;
+        self.save_prefs();
+    }
+
+    pub fn set_ribbon_tab_id(&mut self, tab_id: String) {
+        if let Some(t) = self.ribbon_config.tab_by_id(&tab_id) {
+            if let Some(b) = t.builtin {
+                self.ribbon_tab = b;
+            }
+        }
+        self.active_tab_id = tab_id;
+        self.ribbon_mode = RibbonMode::Full;
+        self.popover = PopoverKind::None;
+        self.save_prefs();
+    }
+
+    pub fn open_customize_modal(&mut self, pane: CustomizePane) {
+        self.popover = PopoverKind::None;
+        self.show_customize_modal = true;
+        self.customize_pane = pane;
+        self.customize_draft = Some(self.ribbon_config.clone());
+        self.customize_show_cat_menu = false;
+        self.customize_show_more_menu = false;
+        self.customize_search = TextEdit::new("");
+        self.customize_selected_cmd = Some(CommandId::AutoSum);
+        self.customize_target = match pane {
+            CustomizePane::Ribbon => {
+                if self.ribbon_config.tabs.len() > 1 {
+                    Some(CustomizeTarget::Tab(1))
+                } else {
+                    Some(CustomizeTarget::Tab(0))
+                }
+            }
+            CustomizePane::QuickAccess => {
+                (!self.ribbon_config.qat.is_empty()).then_some(CustomizeTarget::QatItem(0))
+            }
+        };
+    }
+
+    pub fn close_customize_modal(&mut self) {
+        self.show_customize_modal = false;
+        self.customize_draft = None;
+        self.customize_show_cat_menu = false;
+        self.customize_show_more_menu = false;
+    }
+
+    pub fn apply_customize(&mut self) {
+        if let Some(draft) = self.customize_draft.take() {
+            self.ribbon_config = draft;
+            let active_visible = self
+                .ribbon_config
+                .tab_by_id(&self.active_tab_id)
+                .is_some_and(|t| t.visible);
+            if !active_visible {
+                self.active_tab_id = self.ribbon_config.first_visible_tab_id();
+            }
+            self.save_prefs();
+            self.status_toast = Some("Saved ribbon and toolbar layout".into());
+        }
+        self.show_customize_modal = false;
+        self.customize_show_cat_menu = false;
+        self.customize_show_more_menu = false;
+    }
+
+    pub fn revert_customize(&mut self) {
+        self.customize_draft = Some(self.ribbon_config.clone());
+        self.customize_show_cat_menu = false;
+        self.customize_show_more_menu = false;
+    }
+
+    pub fn reset_customize_defaults(&mut self) {
+        self.customize_draft = Some(RibbonConfig::default());
+        self.customize_expanded_tabs.clear();
+        self.customize_expanded_tabs.insert("home".into());
+        self.customize_expanded_groups.clear();
+        self.customize_target = match self.customize_pane {
+            CustomizePane::Ribbon => Some(CustomizeTarget::Tab(1)),
+            CustomizePane::QuickAccess => Some(CustomizeTarget::QatItem(0)),
+        };
+        self.customize_show_more_menu = false;
+    }
+
+    pub fn customize_add_selected(&mut self) {
+        let Some(cmd) = self.customize_selected_cmd else { return };
+        let Some(draft) = self.customize_draft.as_mut() else { return };
+        match self.customize_pane {
+            CustomizePane::QuickAccess => {
+                if !draft.qat.contains(&cmd) {
+                    let pos = match self.customize_target {
+                        Some(CustomizeTarget::QatItem(i)) if i < draft.qat.len() => i + 1,
+                        _ => draft.qat.len(),
+                    };
+                    draft.qat.insert(pos, cmd);
+                    self.customize_target = Some(CustomizeTarget::QatItem(pos));
+                }
+            }
+            CustomizePane::Ribbon => {
+                let (ti, gi) = match self.customize_target {
+                    Some(CustomizeTarget::Group(t, g)) => (t, g),
+                    Some(CustomizeTarget::GroupCmd(t, g, _)) => (t, g),
+                    Some(CustomizeTarget::Tab(t)) => {
+                        if let Some(tab) = draft.tabs.get_mut(t) {
+                            if tab.groups.is_empty() {
+                                let n = draft.next_custom_id;
+                                draft.next_custom_id += 1;
+                                tab.groups.push(crate::ribbon::RibbonGroupConfig {
+                                    id: format!("custom-grp-{n}"),
+                                    label: "Custom".into(),
+                                    visible: true,
+                                    builtin_key: None,
+                                    commands: Vec::new(),
+                                });
+                            }
+                            (t, tab.groups.len() - 1)
+                        } else {
+                            return;
+                        }
+                    }
+                    _ => return,
+                };
+                if let Some(tab) = draft.tabs.get_mut(ti) {
+                    if let Some(grp) = tab.groups.get_mut(gi) {
+                        grp.commands.push(cmd);
+                        self.customize_expanded_tabs.insert(tab.id.clone());
+                        self.customize_expanded_groups.insert(grp.id.clone());
+                        self.customize_target =
+                            Some(CustomizeTarget::GroupCmd(ti, gi, grp.commands.len() - 1));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn customize_remove_selected(&mut self) {
+        let Some(draft) = self.customize_draft.as_mut() else { return };
+        let Some(target) = self.customize_target.clone() else { return };
+        match (self.customize_pane, target) {
+            (CustomizePane::QuickAccess, CustomizeTarget::QatItem(i)) => {
+                if i < draft.qat.len() {
+                    draft.qat.remove(i);
+                    self.customize_target = if draft.qat.is_empty() {
+                        None
+                    } else {
+                        Some(CustomizeTarget::QatItem(i.min(draft.qat.len() - 1)))
+                    };
+                }
+            }
+            (CustomizePane::Ribbon, CustomizeTarget::GroupCmd(ti, gi, ci)) => {
+                if let Some(grp) = draft.tabs.get_mut(ti).and_then(|t| t.groups.get_mut(gi)) {
+                    if ci < grp.commands.len() {
+                        grp.commands.remove(ci);
+                        self.customize_target = if grp.commands.is_empty() {
+                            Some(CustomizeTarget::Group(ti, gi))
+                        } else {
+                            Some(CustomizeTarget::GroupCmd(ti, gi, ci.min(grp.commands.len() - 1)))
+                        };
+                    }
+                }
+            }
+            (CustomizePane::Ribbon, CustomizeTarget::Group(ti, gi)) => {
+                if let Some(tab) = draft.tabs.get_mut(ti) {
+                    if gi < tab.groups.len() {
+                        if tab.groups[gi].builtin_key.is_none() {
+                            tab.groups.remove(gi);
+                            self.customize_target = if tab.groups.is_empty() {
+                                Some(CustomizeTarget::Tab(ti))
+                            } else {
+                                Some(CustomizeTarget::Group(ti, gi.min(tab.groups.len() - 1)))
+                            };
+                        } else {
+                            tab.groups[gi].visible = false;
+                        }
+                    }
+                }
+            }
+            (CustomizePane::Ribbon, CustomizeTarget::Tab(ti)) => {
+                if ti < draft.tabs.len() {
+                    if draft.tabs[ti].builtin.is_none() {
+                        draft.tabs.remove(ti);
+                        self.customize_target = if draft.tabs.is_empty() {
+                            None
+                        } else {
+                            Some(CustomizeTarget::Tab(ti.min(draft.tabs.len() - 1)))
+                        };
+                    } else {
+                        draft.tabs[ti].visible = false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn customize_move_selected(&mut self, dir: isize) {
+        let Some(draft) = self.customize_draft.as_mut() else { return };
+        let Some(target) = self.customize_target.clone() else { return };
+        match (self.customize_pane, target) {
+            (CustomizePane::QuickAccess, CustomizeTarget::QatItem(i)) => {
+                let ni = i as isize + dir;
+                if ni >= 0 && (ni as usize) < draft.qat.len() {
+                    draft.qat.swap(i, ni as usize);
+                    self.customize_target = Some(CustomizeTarget::QatItem(ni as usize));
+                }
+            }
+            (CustomizePane::Ribbon, CustomizeTarget::Tab(ti)) => {
+                let nt = ti as isize + dir;
+                if nt >= 0 && (nt as usize) < draft.tabs.len() {
+                    draft.tabs.swap(ti, nt as usize);
+                    self.customize_target = Some(CustomizeTarget::Tab(nt as usize));
+                }
+            }
+            (CustomizePane::Ribbon, CustomizeTarget::Group(ti, gi)) => {
+                if let Some(tab) = draft.tabs.get_mut(ti) {
+                    let ng = gi as isize + dir;
+                    if ng >= 0 && (ng as usize) < tab.groups.len() {
+                        tab.groups.swap(gi, ng as usize);
+                        self.customize_target = Some(CustomizeTarget::Group(ti, ng as usize));
+                    }
+                }
+            }
+            (CustomizePane::Ribbon, CustomizeTarget::GroupCmd(ti, gi, ci)) => {
+                if let Some(grp) = draft.tabs.get_mut(ti).and_then(|t| t.groups.get_mut(gi)) {
+                    let nc = ci as isize + dir;
+                    if nc >= 0 && (nc as usize) < grp.commands.len() {
+                        grp.commands.swap(ci, nc as usize);
+                        self.customize_target = Some(CustomizeTarget::GroupCmd(ti, gi, nc as usize));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn customize_toggle_tab_visible(&mut self, ti: usize) {
+        if let Some(tab) = self.customize_draft.as_mut().and_then(|d| d.tabs.get_mut(ti)) {
+            tab.visible = !tab.visible;
+        }
+    }
+
+    pub fn customize_toggle_group_visible(&mut self, ti: usize, gi: usize) {
+        if let Some(grp) = self
+            .customize_draft
+            .as_mut()
+            .and_then(|d| d.tabs.get_mut(ti))
+            .and_then(|t| t.groups.get_mut(gi))
+        {
+            grp.visible = !grp.visible;
+        }
+    }
+
+    pub fn customize_toggle_expand_tab(&mut self, id: String) {
+        if !self.customize_expanded_tabs.remove(&id) {
+            self.customize_expanded_tabs.insert(id);
+        }
+    }
+
+    pub fn customize_toggle_expand_group(&mut self, id: String) {
+        if !self.customize_expanded_groups.remove(&id) {
+            self.customize_expanded_groups.insert(id);
+        }
+    }
+
+    pub fn customize_add_group(&mut self) {
+        let Some(draft) = self.customize_draft.as_mut() else { return };
+        let ti = match self.customize_target {
+            Some(CustomizeTarget::Tab(t))
+            | Some(CustomizeTarget::Group(t, _))
+            | Some(CustomizeTarget::GroupCmd(t, _, _)) => t,
+            _ => 1.min(draft.tabs.len().saturating_sub(1)),
+        };
+        if let Some((t, g)) = draft.add_custom_group(ti) {
+            let tab_id = draft.tabs[t].id.clone();
+            self.customize_expanded_tabs.insert(tab_id);
+            self.customize_target = Some(CustomizeTarget::Group(t, g));
+        }
+        self.customize_show_more_menu = false;
+    }
+
+    pub fn customize_add_tab(&mut self) {
+        let Some(draft) = self.customize_draft.as_mut() else { return };
+        let ti = draft.add_custom_tab();
+        let tab_id = draft.tabs[ti].id.clone();
+        self.customize_expanded_tabs.insert(tab_id);
+        self.customize_target = Some(CustomizeTarget::Group(ti, 0));
+        self.customize_show_more_menu = false;
+    }
+
+    pub fn execute_command(&mut self, cmd: CommandId, tx: &mut Tx) {
+        match cmd {
+            CommandId::Save => self.save_now(),
+            CommandId::Undo => self.undo(),
+            CommandId::Redo => self.redo(),
+            CommandId::NewSheet => self.new_sheet(),
+            CommandId::DuplicateSheet => self.duplicate_active_sheet(),
+            CommandId::DeleteSheet => self.delete_active_sheet(),
+            CommandId::Templates => self.open_templates_modal(),
+            CommandId::SaveAsTemplate => self.save_active_as_template(),
+            CommandId::ImportQfx => self.import_qfx_dialog(),
+            CommandId::ExportCsv => self.export_active_csv(),
+            CommandId::NewFolder => self.open_new_folder_modal(tx),
+            CommandId::SyncMenu => self.open_sync_menu(),
+            CommandId::SyncNow => self.sync_now(),
+            CommandId::ShowSyncFolder => self.open_sync_folder(),
+            CommandId::Paste => self.paste_active(),
+            CommandId::Cut => self.cut_active(),
+            CommandId::Copy => self.copy_active(),
+            CommandId::ClearCell => self.clear_selected(),
+            CommandId::ClearFormatting => self.clear_formatting_selected(),
+            CommandId::FormatMenu => self.toggle_popover(PopoverKind::FormatMenu),
+            CommandId::Bold => self.toggle_bold(),
+            CommandId::Italic => self.toggle_italic(),
+            CommandId::TextColor => self.toggle_popover(PopoverKind::TextColor),
+            CommandId::FillColor => self.toggle_popover(PopoverKind::FillColor),
+            CommandId::FormatCurrency => self.set_format(NumberFormat::Currency),
+            CommandId::FormatPercent => self.set_format(NumberFormat::Percent),
+            CommandId::FormatNumber => self.set_format(NumberFormat::Number),
+            CommandId::FormatAuto => self.set_format(NumberFormat::Automatic),
+            CommandId::AlignLeft => self.set_align(HAlign::Left),
+            CommandId::AlignCenter => self.set_align(HAlign::Center),
+            CommandId::AlignRight => self.set_align(HAlign::Right),
+            CommandId::InsertRow => self.insert_row_at_active(),
+            CommandId::DeleteRow => self.delete_row_at_active(),
+            CommandId::InsertCol => self.insert_col_at_active(),
+            CommandId::DeleteCol => self.delete_col_at_active(),
+            CommandId::StyleHeader => self.apply_preset_style("header"),
+            CommandId::StyleTotal => self.apply_preset_style("total"),
+            CommandId::StyleHighlight => self.apply_preset_style("accent"),
+            CommandId::StyleNote => self.apply_preset_style("note"),
+            CommandId::AutoSum => self.insert_function_snippet("=SUM(D2:D8)", tx),
+            CommandId::FnAverage => self.insert_function_snippet("=AVERAGE(D2:D8)", tx),
+            CommandId::FnCount => self.insert_function_snippet("=COUNT(D2:D8)", tx),
+            CommandId::FnMax => self.insert_function_snippet("=MAX(D2:D8)", tx),
+            CommandId::FnIf => self.insert_function_snippet("=IF(D2>100, \"High\", \"Low\")", tx),
+            CommandId::FnCountIf => self.insert_function_snippet("=COUNTIF(E2:E8, \"Booked\")", tx),
+            CommandId::FnSumIf => self.insert_function_snippet("=SUMIF(E2:E8, \"Booked\", D2:D8)", tx),
+            CommandId::FnVlookup => self.insert_function_snippet("=VLOOKUP(\"Booked\", E2:E8, 1, FALSE)", tx),
+            CommandId::FnToday => self.insert_function_snippet("=TODAY()", tx),
+            CommandId::FnDays => self.insert_function_snippet("=DAYS(\"Apr 18, 2027\", \"Apr 10, 2027\")", tx),
+            CommandId::FunctionsMenu => self.toggle_popover(PopoverKind::FunctionsMenu),
+            CommandId::ImportCsv => self.import_csv_dialog(),
+            CommandId::RefreshAll => self.refresh_all_data(),
+            CommandId::SortAsc => self.sort_active_col(true),
+            CommandId::SortDesc => self.sort_active_col(false),
+            CommandId::ToggleFilter => self.toggle_filter(),
+            CommandId::ClearFilter => self.clear_filter(),
+            CommandId::ReapplyFilter => self.reapply_filter(),
+            CommandId::RemoveDuplicates => self.remove_duplicates_active(),
+            CommandId::TextToColumns => self.text_to_columns_active(),
+            CommandId::TrimSpaces => self.trim_selected(),
+            CommandId::FillDown => self.fill_down_selected(),
+            CommandId::DataValidation => self.toggle_popover(PopoverKind::ValidationMenu),
+            CommandId::SubtotalRow => self.add_subtotal_active(),
+            CommandId::FreezeHeader => self.toggle_freeze_header(),
+            CommandId::ColumnStats => self.show_column_stats_toast(),
+            CommandId::AddChart => self.add_chart_from_selection(),
+            CommandId::ToggleCharts => {
+                if self.workbook.active().charts.is_empty() && !self.show_charts {
+                    self.add_chart_from_selection();
+                } else {
+                    self.toggle_charts();
+                }
+            }
+            CommandId::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
+            CommandId::RibbonFull => self.set_ribbon_mode(RibbonMode::Full),
+            CommandId::RibbonIcons => self.set_ribbon_mode(RibbonMode::Icons),
+            CommandId::RibbonHidden => self.set_ribbon_mode(RibbonMode::Hidden),
+            CommandId::ZoomOut => self.adjust_zoom(-0.1),
+            CommandId::ZoomReset => self.set_zoom(1.0),
+            CommandId::ZoomIn => self.adjust_zoom(0.1),
+            CommandId::MoreMenu => self.toggle_popover(PopoverKind::MoreMenu),
+            CommandId::CustomizeRibbon => self.open_customize_modal(CustomizePane::Ribbon),
+        }
+    }
+
+    pub fn command_is_active(&self, cmd: CommandId) -> bool {
+        let style = self.workbook.active().get_style(self.active);
+        let align = self.workbook.active().effective_align(self.active);
+        match cmd {
+            CommandId::Bold => style.bold,
+            CommandId::Italic => style.italic,
+            CommandId::TextColor => self.popover == PopoverKind::TextColor,
+            CommandId::FillColor => self.popover == PopoverKind::FillColor,
+            CommandId::FormatMenu => self.popover == PopoverKind::FormatMenu,
+            CommandId::FormatCurrency => style.format == NumberFormat::Currency,
+            CommandId::FormatPercent => style.format == NumberFormat::Percent,
+            CommandId::FormatNumber => style.format == NumberFormat::Number,
+            CommandId::FormatAuto => style.format == NumberFormat::Automatic,
+            CommandId::AlignLeft => align == HAlign::Left,
+            CommandId::AlignCenter => align == HAlign::Center,
+            CommandId::AlignRight => align == HAlign::Right,
+            CommandId::FunctionsMenu => self.popover == PopoverKind::FunctionsMenu,
+            CommandId::ToggleFilter => self.filter_enabled,
+            CommandId::DataValidation => self.validation_rule != ValidationRule::None || self.popover == PopoverKind::ValidationMenu,
+            CommandId::FreezeHeader => self.freeze_header,
+            CommandId::ToggleCharts => self.show_charts,
+            CommandId::ToggleSidebar => self.sidebar_open,
+            CommandId::RibbonFull => self.ribbon_mode == RibbonMode::Full,
+            CommandId::RibbonIcons => self.ribbon_mode == RibbonMode::Icons,
+            CommandId::RibbonHidden => self.ribbon_mode == RibbonMode::Hidden,
+            CommandId::SyncMenu => self.sync_config.dir.is_some(),
+            CommandId::MoreMenu => self.popover == PopoverKind::MoreMenu,
+            _ => false,
+        }
+    }
+
+    // --- Excel-style Data Tab Operations ---
+
+    pub fn sort_active_col(&mut self, ascending: bool) {
+        self.push_undo();
+        let col = self.active.col;
+        let hdr = self.workbook.active().display_text(CellPos::new(col, 0));
+        let col_name = if hdr.is_empty() { crate::formula::col_to_letters(col) } else { hdr };
+        self.workbook.active_mut().sort_by_column(col, ascending);
+        self.sync_editors_from_active();
+        self.persist();
+        let dir = if ascending { "A–Z" } else { "Z–A" };
+        self.status_toast = Some(format!("Sorted by \"{col_name}\" ({dir})"));
+    }
+
+    pub fn toggle_filter(&mut self) {
+        self.filter_enabled = !self.filter_enabled;
+        if self.filter_enabled {
+            self.filter_col = self.active.col;
+        } else {
+            self.filter_edit = TextEdit::new("");
+        }
+    }
+
+    pub fn clear_filter(&mut self) {
+        self.filter_edit = TextEdit::new("");
+        self.filter_enabled = false;
+        self.status_toast = Some("Filter cleared".into());
+    }
+
+    pub fn reapply_filter(&mut self) {
+        self.filter_col = self.active.col;
+        self.filter_enabled = true;
+        let col = crate::formula::col_to_letters(self.filter_col);
+        self.status_toast = Some(format!("Filter applied to column {col}"));
+    }
+
+    pub fn remove_duplicates_active(&mut self) {
+        self.push_undo();
+        let (a, b) = self.selected_bounds();
+        let key_cols: Vec<usize> = if a.col == b.col {
+            vec![self.active.col]
+        } else {
+            (a.col..=b.col).collect()
+        };
+        let removed = self.workbook.active_mut().remove_duplicate_rows(&key_cols);
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(if removed == 0 {
+            "No duplicate rows found".into()
+        } else {
+            format!("Removed {removed} duplicate row{}", if removed == 1 { "" } else { "s" })
+        });
+    }
+
+    pub fn text_to_columns_active(&mut self) {
+        self.push_undo();
+        let col = self.active.col;
+        let split = self.workbook.active_mut().text_to_columns(col);
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(if split == 0 {
+            "No delimited values found in this column".into()
+        } else {
+            format!("Split {split} row{} into columns", if split == 1 { "" } else { "s" })
+        });
+    }
+
+    pub fn trim_selected(&mut self) {
+        self.push_undo();
+        let (a, b) = self.selected_bounds();
+        let (r0, r1, c0, c1) = if a == b {
+            let last = self.workbook.active().last_data_row().max(a.row);
+            (0, last, a.col, a.col)
+        } else {
+            (a.row, b.row, a.col, b.col)
+        };
+        let changed = self.workbook.active_mut().trim_range(CellPos::new(c0, r0), CellPos::new(c1, r1));
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(if changed == 0 {
+            "Spaces already clean".into()
+        } else {
+            format!("Trimmed whitespace in {changed} cell{}", if changed == 1 { "" } else { "s" })
+        });
+    }
+
+    pub fn fill_down_selected(&mut self) {
+        let (a, b) = self.selected_bounds();
+        if a.row == b.row && a.row == 0 {
+            return;
+        }
+        self.push_undo();
+        let src_row = if a.row == b.row { a.row - 1 } else { a.row };
+        let start_dst = if a.row == b.row { a.row } else { a.row + 1 };
+        let sheet = self.workbook.active_mut();
+        for c in a.col..=b.col {
+            let src = CellPos::new(c, src_row);
+            let raw = sheet.get_raw(src).to_string();
+            let style = sheet.get_style(src);
+            for r in start_dst..=b.row {
+                let dr = r as isize - src_row as isize;
+                let filled = if raw.starts_with('=') {
+                    shift_formula_refs(&raw, 0, dr)
+                } else {
+                    raw.clone()
+                };
+                sheet.set_cell(c, r, filled, style);
+            }
+        }
+        sheet.recalc();
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some("Filled down".into());
+    }
+
+    pub fn set_validation_rule(&mut self, rule: ValidationRule) {
+        self.validation_col = self.active.col;
+        self.validation_rule = rule;
+        self.popover = PopoverKind::None;
+        let bad = self.workbook.active().invalid_cells_for_rule(self.validation_col, rule);
+        self.status_toast = Some(match rule {
+            ValidationRule::None => "Data validation cleared".into(),
+            _ if bad.is_empty() => format!("Validation \"{}\" — all cells valid", rule.label()),
+            _ => format!("Validation \"{}\" — {} invalid cell{}", rule.label(), bad.len(), if bad.len() == 1 { "" } else { "s" }),
+        });
+    }
+
+    pub fn add_subtotal_active(&mut self) {
+        self.push_undo();
+        let col = self.active.col;
+        if let Some(row) = self.workbook.active_mut().add_subtotal_row(col) {
+            self.active = CellPos::new(col, row);
+            self.sel_end = self.active;
+            self.sync_editors_from_active();
+            self.persist();
+            self.status_toast = Some(format!("Added subtotal row at row {}", row + 1));
+        }
+    }
+
+    pub fn toggle_freeze_header(&mut self) {
+        self.freeze_header = !self.freeze_header;
+        self.status_toast = Some(if self.freeze_header {
+            "Header row pinned".into()
+        } else {
+            "Header row unpinned".into()
+        });
+    }
+
+    pub fn show_column_stats_toast(&mut self) {
+        let sheet = self.workbook.active();
+        let col = self.active.col;
+        let last = sheet.last_data_row();
+        if last == 0 {
+            self.status_toast = Some("No data in this column".into());
+            return;
+        }
+        let stats = sheet.selection_stats(CellPos::new(col, 1), CellPos::new(col, last));
+        let letter = crate::formula::col_to_letters(col);
+        if stats.num_count > 0 {
+            let avg = stats.avg.unwrap_or(0.0);
+            let min = stats.min.unwrap_or(0.0);
+            let max = stats.max.unwrap_or(0.0);
+            self.status_toast = Some(format!(
+                "Col {letter}: Count {} · Sum {:.2} · Avg {:.2} · Min {:.2} · Max {:.2}",
+                stats.num_count, stats.sum, avg, min, max
+            ));
+        } else {
+            self.status_toast = Some(format!("Col {letter}: {} non-empty cells", stats.count));
+        }
+    }
+
+    pub fn refresh_all_data(&mut self) {
+        self.workbook.recalc_all();
+        if self.sync_config.dir.is_some() {
+            self.sync_now();
+            self.status_toast = Some("Refreshed all sheets & triggered sync".into());
+        } else {
+            self.status_toast = Some("Refreshed & recalculated all sheets".into());
+        }
+    }
+
+    pub fn import_csv_dialog(&mut self) {
+        self.popover = PopoverKind::None;
+        let output = {
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                std::process::Command::new("powershell.exe")
+                    .args([
+                        "-NoProfile",
+                        "-Sta",
+                        "-Command",
+                        concat!(
+                            "Add-Type -AssemblyName System.Windows.Forms; ",
+                            "$d = New-Object System.Windows.Forms.OpenFileDialog; ",
+                            "$d.Title = 'Import CSV File'; ",
+                            "$d.Filter = 'CSV Files (*.csv)|*.csv|Text Files (*.txt;*.tsv)|*.txt;*.tsv|All Files (*.*)|*.*'; ",
+                            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
+                            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
+                            "Write-Output $d.FileName }"
+                        ),
+                    ])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+            }
+            #[cfg(target_os = "macos")]
+            {
+                std::process::Command::new("osascript")
+                    .args([
+                        "-e",
+                        r#"POSIX path of (choose file with prompt "Import CSV File")"#,
+                    ])
+                    .output()
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    "File dialog not implemented on this OS",
+                ))
+            }
+        };
+        let Ok(out) = output else {
+            self.status_toast = Some("Could not open file picker".into());
+            return;
+        };
+        if !out.status.success() {
+            return;
+        }
+        let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if path_str.is_empty() {
+            return;
+        }
+        let path = std::path::Path::new(&path_str);
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "import.csv".into());
+        let Ok(content) = std::fs::read_to_string(path) else {
+            self.status_toast = Some(format!("Failed to read {file_name}"));
+            return;
+        };
+        self.import_csv_content(&content, &file_name);
+    }
+
+    pub fn import_csv_content(&mut self, content: &str, source_name: &str) {
+        let rows = parse_csv(content);
+        if rows.is_empty() {
+            self.status_toast = Some(format!("No data rows found in {source_name}"));
+            return;
+        }
+        self.push_undo();
+        let id = self.workbook.next_id;
+        self.workbook.next_id += 1;
+        let title = source_name
+            .trim_end_matches(".csv")
+            .trim_end_matches(".CSV")
+            .to_string();
+        let mut sheet = crate::model::Sheet::new(id, title, "Just now");
+        let max_cols = rows.iter().map(|r| r.len()).max().unwrap_or(1).max(12);
+        sheet.col_count = max_cols;
+        sheet.row_count = (rows.len() + 15).max(35);
+        sheet.col_widths = vec![118.0; max_cols];
+        for (r_idx, r) in rows.iter().enumerate() {
+            for (c_idx, val) in r.iter().enumerate() {
+                let style = if r_idx == 0 {
+                    CellStyle {
+                        bold: true,
+                        fill_color: Some(0xDCECE0),
+                        ..CellStyle::default()
+                    }
+                } else {
+                    CellStyle::default()
+                };
+                sheet.set_cell(c_idx, r_idx, val.clone(), style);
+            }
+        }
+        sheet.recalc();
+        if let Some(fid) = self.workbook.active_folder {
+            if self.workbook.folders.iter().any(|f| f.id == fid && !f.is_smart) {
+                sheet.folder_id = Some(fid);
+            }
+        }
+        self.workbook.sheets.insert(0, sheet);
+        self.workbook.active_id = id;
+        self.active = CellPos::new(0, 0);
+        self.sel_end = self.active;
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(format!("Imported {} rows from {source_name}", rows.len()));
+    }
+
+    pub fn adjust_zoom(&mut self, delta: f32) {
+        let next = ((self.zoom + delta) * 10.0).round() / 10.0;
+        self.set_zoom(next);
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(0.8, 1.5);
+        self.save_prefs();
+    }
+
+    pub fn save_now(&mut self) {
+        if self.editing_cell {
+            self.commit_formula_edit();
+        }
+        self.sync_title_to_model();
+        self.persist();
+        self.status_toast = Some("Saved".into());
+    }
+
+    pub fn cut_active(&mut self) {
+        self.copy_active();
+        self.clear_selected();
+    }
+
+    pub fn clear_formatting_selected(&mut self) {
+        self.push_undo();
+        let (a, b) = self.selected_bounds();
+        let sheet = self.workbook.active_mut();
+        for r in a.row..=b.row {
+            for c in a.col..=b.col {
+                sheet.clear_formatting(CellPos::new(c, r));
+            }
+        }
+        self.persist();
+    }
+
+    pub fn apply_preset_style(&mut self, preset: &str) {
+        match preset {
+            "header" => self.apply_style_change(|st| {
+                st.bold = true;
+                st.italic = false;
+                st.fill_color = Some(0xDCECE0);
+                st.text_color = Some(0x1B1F1C);
+            }),
+            "total" => self.apply_style_change(|st| {
+                st.bold = true;
+                st.italic = false;
+                st.fill_color = Some(0xF1F3F1);
+                st.text_color = Some(0x236B42);
+            }),
+            "accent" => self.apply_style_change(|st| {
+                st.bold = true;
+                st.italic = false;
+                st.fill_color = Some(0xFDF1C2);
+                st.text_color = Some(0x9A6700);
+            }),
+            "note" => self.apply_style_change(|st| {
+                st.bold = false;
+                st.italic = true;
+                st.fill_color = Some(0xDCE7FA);
+                st.text_color = Some(0x2557A7);
+            }),
+            _ => self.clear_formatting_selected(),
+        }
+    }
+
+    pub fn insert_row_at_active(&mut self) {
+        self.push_undo();
+        self.workbook.active_mut().insert_row(self.active.row);
+        self.persist();
+    }
+
+    pub fn delete_row_at_active(&mut self) {
+        self.push_undo();
+        self.workbook.active_mut().delete_row(self.active.row);
+        let max_r = self.workbook.active().row_count.saturating_sub(1);
+        self.active.row = self.active.row.min(max_r);
+        self.sel_end.row = self.sel_end.row.min(max_r);
+        self.sync_editors_from_active();
+        self.persist();
+    }
+
+    pub fn insert_col_at_active(&mut self) {
+        self.push_undo();
+        self.workbook.active_mut().insert_col(self.active.col);
+        self.persist();
+    }
+
+    pub fn delete_col_at_active(&mut self) {
+        self.push_undo();
+        self.workbook.active_mut().delete_col(self.active.col);
+        let max_c = self.workbook.active().col_count.saturating_sub(1);
+        self.active.col = self.active.col.min(max_c);
+        self.sel_end.col = self.sel_end.col.min(max_c);
+        self.sync_editors_from_active();
+        self.persist();
     }
 
     pub fn persist(&self) {

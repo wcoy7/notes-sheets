@@ -1,7 +1,8 @@
 use crate::formula::{CellPos, col_to_letters};
 use crate::icons;
-use crate::model::{ChartKind, ChartSpec, CustomTemplate, FILL_COLORS, HAlign, NumberFormat, TEXT_COLORS};
-use crate::state::{AppState, PopoverKind};
+use crate::model::{ChartKind, ChartSpec, CustomTemplate, FILL_COLORS, HAlign, NumberFormat, TEXT_COLORS, ValidationRule};
+use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, RibbonGroupConfig};
+use crate::state::{AppState, PopoverKind, RibbonMode};
 use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, icon, row, text, text_input};
 
@@ -15,8 +16,16 @@ fn c_grid_line() -> Color { Color::srgb(0xE8EAE7) }
 fn c_header_bg() -> Color { Color::srgb(0xF7F8F6) }
 fn c_header_active_bg() -> Color { Color::srgb(0xE2EFE4) }
 fn c_accent() -> Color { Color::srgb(0x2E7D4F) }
+fn c_accent_dark() -> Color { Color::srgb(0x256841) }
 fn c_accent_text() -> Color { Color::srgb(0x246A3E) }
 fn c_accent_pill() -> Color { Color::srgb(0xDCECE0) }
+fn c_ribbon_bg() -> Color { Color::srgb(0xF5F6F4) }
+fn c_ribbon_divider() -> Color { Color::srgb(0xD8DCD6) }
+fn c_ribbon_hover() -> Color { Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x14) }
+fn c_chrome_hover() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C) }
+fn c_chrome_text() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xF2) }
+fn c_chrome_muted() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xBA) }
+fn c_status_bg() -> Color { Color::srgb(0xF2F3F1) }
 fn c_selection_wash() -> Color { Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x1A) }
 fn c_ref_highlight() -> Color { Color::srgb(0x3B82F6) }
 fn c_text_primary() -> Color { Color::srgb(0x1B1F1C) }
@@ -42,8 +51,12 @@ fn ui_style(size: f32, weight: f32, italic: bool, tnum: bool) -> TextStyle {
 }
 
 const SIDEBAR_WIDTH: f32 = 236.0;
-const TOP_BAR_H: f32 = 50.0;
-const FORMULA_BAR_H: f32 = 34.0;
+const QAT_H: f32 = 34.0;
+const TAB_BAR_H: f32 = 26.0;
+const RIBBON_FULL_H: f32 = 86.0;
+const RIBBON_ICONS_H: f32 = 38.0;
+const FORMULA_BAR_H: f32 = 32.0;
+const STATUS_BAR_H: f32 = 26.0;
 const ROW_HDR_W: f32 = 42.0;
 const COL_HDR_H: f32 = 26.0;
 const ROW_H: f32 = 27.0;
@@ -73,6 +86,10 @@ pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         root = root.child(templates_modal(s));
     }
 
+    if s.show_customize_modal {
+        root = root.child(customize_modal(s));
+    }
+
     root
 }
 
@@ -80,34 +97,38 @@ fn sidebar(s: &AppState) -> El {
     let header = row()
         .key("sidebar-header")
         .w_full()
-        .h(TOP_BAR_H)
-        .px(12.0)
+        .h(QAT_H)
+        .px(10.0)
         .items_center()
         .justify_between()
+        .fill(c_accent())
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_accent_dark())
         .child(
             if cfg!(target_os = "macos") {
                 // Empty space for the native macOS window traffic lights
                 el().w(64.0).h(1.0)
             } else {
-                row().items_center().pl(4.0).child(
-                    text("Notes Sheets")
-                        .font(ui_style(13.0, 650.0, false, false))
-                        .color(c_text_primary())
-                )
+                row().items_center().pl(4.0).gap(6.0)
+                    .child(icon(&icons::ALL_SHEETS, 14.0).color(c_chrome_text()))
+                    .child(
+                        text("Notes Sheets")
+                            .font(ui_style(12.2, 650.0, false, false))
+                            .color(c_chrome_text())
+                    )
             }
         )
         .child(
-            row().gap(4.0).items_center()
+            row().gap(2.0).items_center()
                 .child(
-                    icon_btn("btn-sidebar-toggle", &icons::SIDEBAR, 17.0, false, "Toggle sidebar")
+                    chrome_icon_btn("btn-sidebar-toggle", &icons::SIDEBAR, 15.0, true, "Toggle sidebar")
                         .on_press(|s: &mut AppState| s.sidebar_open = !s.sidebar_open)
                 )
                 .child(
-                    icon_btn("btn-new-folder", &icons::FOLDER_PLUS, 16.5, false, "New folder")
+                    chrome_icon_btn("btn-new-folder", &icons::FOLDER_PLUS, 15.0, true, "New folder")
                         .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_new_folder_modal(tx))
                 )
                 .child(
-                    icon_btn("btn-new-sheet", &icons::COMPOSE, 16.5, false, "New sheet")
+                    chrome_icon_btn("btn-new-sheet", &icons::COMPOSE, 15.0, true, "New sheet")
                         .on_press(|s: &mut AppState| s.new_sheet())
                 )
         );
@@ -300,6 +321,7 @@ fn sidebar(s: &AppState) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .px(10.0)
+                .pt(10.0)
                 .gap(10.0)
                 .child(search)
                 .child(folders_col)
@@ -311,205 +333,17 @@ fn sidebar(s: &AppState) -> El {
 
 fn main_pane(s: &AppState) -> El {
     let sheet = s.workbook.active();
-    let active_style = sheet.get_style(s.active);
-    let eff_align = sheet.effective_align(s.active);
 
-    // Top toolbar
-    let mut left_header = row().gap(8.0).items_center().grow(1.0).min_w(0.0);
-    if !s.sidebar_open {
-        if cfg!(target_os = "macos") {
-            left_header = left_header.child(el().w(68.0).h(1.0));
-        }
-        left_header = left_header
-            .child(
-                icon_btn("btn-sidebar-reopen", &icons::SIDEBAR, 17.0, false, "Show sidebar")
-                    .on_press(|s: &mut AppState| s.sidebar_open = true)
-            )
-            .child(
-                icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 16.5, false, "New sheet")
-                    .on_press(|s: &mut AppState| s.new_sheet())
-            )
-            .child(el().w(1.0).h(18.0).mx(4.0).fill(c_border()));
-    }
-    left_header = left_header.child(
-        text_input(&s.title_edit, ui_style(14.5, 600.0, false, false))
-            .key("sheet-title-input")
-            .single_line()
-            .grow(1.0)
-            .color(c_text_primary())
-            .placeholder("Untitled Sheet", c_text_muted())
-            .label("Sheet title")
-            .on_edit(|s: &mut AppState| &mut s.title_edit)
-            .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.sync_title_to_model())
-    );
+    // 1) Quick Access Toolbar + Title chrome (always visible in Full, Icons, and Hidden modes)
+    let top_bar = qat_bar(s);
 
-    let format_btn = row()
-        .key("btn-format")
-        .h(28.0)
-        .px(9.0)
-        .gap(5.0)
-        .items_center()
-        .radius(6.0)
-        .fill(if s.popover == PopoverKind::FormatMenu { c_accent_pill() } else { Color::TRANSPARENT })
-        .hover(c_hover())
-        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FormatMenu))
-        .child(
-            text(active_style.format.label())
-                .font(ui_style(12.2, 450.0, false, false))
-                .color(c_text_secondary())
-        )
-        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c_text_muted()));
-
-    let bold_btn = el()
-        .key("btn-bold")
-        .size(28.0, 28.0)
-        .center()
-        .radius(6.0)
-        .fill(if active_style.bold { c_accent_pill() } else { Color::TRANSPARENT })
-        .hover(if active_style.bold { c_accent_pill() } else { c_hover() })
-        .label("Bold")
-        .on_press(|s: &mut AppState| s.toggle_bold())
-        .child(
-            text("B")
-                .font(ui_style(13.5, 650.0, false, false))
-                .color(if active_style.bold { c_accent_text() } else { c_toolbar_icon() })
-        );
-
-    let italic_btn = el()
-        .key("btn-italic")
-        .size(28.0, 28.0)
-        .center()
-        .radius(6.0)
-        .fill(if active_style.italic { c_accent_pill() } else { Color::TRANSPARENT })
-        .hover(if active_style.italic { c_accent_pill() } else { c_hover() })
-        .label("Italic")
-        .on_press(|s: &mut AppState| s.toggle_italic())
-        .child(
-            text("I")
-                .font(ui_style(13.5, 450.0, true, false))
-                .color(if active_style.italic { c_accent_text() } else { c_toolbar_icon() })
-        );
-
-    let tc_color = active_style.text_color.map(Color::srgb).unwrap_or_else(c_text_primary);
-    let text_color_btn = col()
-        .key("btn-text-color")
-        .size(28.0, 28.0)
-        .items_center()
-        .justify_center()
-        .gap(1.0)
-        .radius(6.0)
-        .fill(if s.popover == PopoverKind::TextColor { c_accent_pill() } else { Color::TRANSPARENT })
-        .hover(c_hover())
-        .label("Text color")
-        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::TextColor))
-        .child(text("A").font(ui_style(12.2, 550.0, false, false)).color(c_toolbar_icon()))
-        .child(el().w(12.0).h(2.0).radius(1.0).fill(tc_color));
-
-    let fill_btn = icon_btn(
-        "btn-fill-color",
-        &icons::FILL_BUCKET,
-        15.0,
-        s.popover == PopoverKind::FillColor,
-        "Fill color",
-    )
-    .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FillColor));
-
-    let align_l = icon_btn(
-        "btn-align-left",
-        &icons::ALIGN_LEFT,
-        15.0,
-        eff_align == HAlign::Left,
-        "Align left",
-    )
-    .on_press(|s: &mut AppState| s.set_align(HAlign::Left));
-
-    let align_c = icon_btn(
-        "btn-align-center",
-        &icons::ALIGN_CENTER,
-        15.0,
-        eff_align == HAlign::Center,
-        "Align center",
-    )
-    .on_press(|s: &mut AppState| s.set_align(HAlign::Center));
-
-    let align_r = icon_btn(
-        "btn-align-right",
-        &icons::ALIGN_RIGHT,
-        15.0,
-        eff_align == HAlign::Right,
-        "Align right",
-    )
-    .on_press(|s: &mut AppState| s.set_align(HAlign::Right));
-
-    let sigma_btn = icon_btn(
-        "btn-functions",
-        &icons::SIGMA,
-        14.5,
-        s.popover == PopoverKind::FunctionsMenu,
-        "Insert formula",
-    )
-    .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FunctionsMenu));
-
-    let chart_btn = icon_btn(
-        "btn-charts",
-        &icons::BAR_CHART,
-        15.0,
-        s.show_charts,
-        "Toggle charts",
-    )
-    .on_press(|s: &mut AppState| {
-        if s.workbook.active().charts.is_empty() && !s.show_charts {
-            s.add_chart_from_selection();
-        } else {
-            s.toggle_charts();
-        }
-    });
-
-    let more_btn = icon_btn(
-        "btn-more",
-        &icons::MORE_CIRCLE,
-        17.0,
-        s.popover == PopoverKind::MoreMenu,
-        "More actions",
-    )
-    .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::MoreMenu));
-
-    let toolbar = row()
-        .key("toolbar")
-        .w_full()
-        .h(TOP_BAR_H)
-        .px(16.0)
-        .gap(12.0)
-        .items_center()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], c_border())
-        .child(left_header)
-        .child(
-            row()
-                .gap(4.0)
-                .items_center()
-                .child(format_btn)
-                .child(toolbar_spacer())
-                .child(bold_btn)
-                .child(italic_btn)
-                .child(text_color_btn)
-                .child(fill_btn)
-                .child(toolbar_spacer())
-                .child(align_l)
-                .child(align_c)
-                .child(align_r)
-                .child(toolbar_spacer())
-                .child(sigma_btn)
-                .child(chart_btn)
-                .child(more_btn)
-        );
-
-    // Formula bar
+    // 2) Formula bar
     let formula_bar = row()
         .key("formula-bar")
         .w_full()
         .h(FORMULA_BAR_H)
         .items_center()
+        .fill(c_canvas_bg())
         .border_sides([0.0, 0.0, 1.0, 0.0], c_border())
         .child(
             el()
@@ -545,7 +379,7 @@ fn main_pane(s: &AppState) -> El {
                 )
         );
 
-    // Grid
+    // 3) Grid
     let grid = spreadsheet_grid(s);
 
     let mut pane = col()
@@ -555,7 +389,19 @@ fn main_pane(s: &AppState) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .fill(c_canvas_bg())
-        .child(toolbar);
+        .child(top_bar);
+
+    match s.ribbon_mode {
+        RibbonMode::Full => {
+            pane = pane
+                .child(ribbon_tab_bar(s))
+                .child(ribbon_full_body(s));
+        }
+        RibbonMode::Icons => {
+            pane = pane.child(ribbon_icons_bar(s));
+        }
+        RibbonMode::Hidden => {}
+    }
 
     if s.editing_template_id.is_some() {
         pane = pane.child(
@@ -602,15 +448,1163 @@ fn main_pane(s: &AppState) -> El {
         );
     }
 
-    pane = pane
-        .child(formula_bar)
-        .child(grid);
+    pane = pane.child(formula_bar);
+
+    if s.filter_enabled {
+        let col_letter = col_to_letters(s.filter_col);
+        let col_hdr = sheet.display_text(CellPos::new(s.filter_col, 0));
+        let col_desc = if col_hdr.is_empty() {
+            format!("Column {col_letter}")
+        } else {
+            format!("{col_hdr} ({col_letter})")
+        };
+        pane = pane.child(
+            row()
+                .key("filter-bar")
+                .w_full()
+                .h(30.0)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .fill(Color::srgb(0xEDF4EE))
+                .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
+                .child(icon(&icons::FILTER, 13.0).color(c_accent()))
+                .child(
+                    text(format!("Filter {col_desc}:"))
+                        .font(ui_style(11.4, 600.0, false, false))
+                        .color(c_accent_text())
+                )
+                .child(
+                    row()
+                        .w(220.0)
+                        .h(22.0)
+                        .px(7.0)
+                        .items_center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .child(
+                            text_input(&s.filter_edit, ui_style(11.4, 400.0, false, false))
+                                .key("filter-input")
+                                .single_line()
+                                .w_full()
+                                .color(c_text_primary())
+                                .placeholder("Contains text or value…", c_text_muted())
+                                .label("Filter value")
+                                .on_edit(|s: &mut AppState| &mut s.filter_edit)
+                        )
+                )
+                .child(
+                    el()
+                        .key("filter-bar-clear")
+                        .h(20.0)
+                        .px(8.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.clear_filter())
+                        .child(
+                            text("Clear")
+                                .font(ui_style(10.8, 500.0, false, false))
+                                .color(c_text_secondary())
+                        )
+                )
+        );
+    }
+
+    pane = pane.child(grid);
 
     if s.show_charts && !sheet.charts.is_empty() {
         pane = pane.child(charts_panel(s));
     }
 
-    // Subtle status pill only when a multi-cell range is selected or a toast is active
+    // 4) Persistent Status Bar (matching C1Ribbon StatusBar with Views + Zoom)
+    pane = pane.child(status_bar(s));
+
+    pane
+}
+
+fn qat_bar(s: &AppState) -> El {
+    let mut left = row().gap(2.0).items_center();
+    if !s.sidebar_open {
+        if cfg!(target_os = "macos") {
+            left = left.child(el().w(68.0).h(1.0));
+        }
+        left = left
+            .child(
+                chrome_icon_btn("btn-sidebar-reopen", &icons::SIDEBAR, 15.0, true, "Show sidebar")
+                    .on_press(|s: &mut AppState| s.sidebar_open = true)
+            )
+            .child(
+                chrome_icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 15.0, true, "New sheet")
+                    .on_press(|s: &mut AppState| s.new_sheet())
+            )
+            .child(el().w(1.0).h(16.0).mx(4.0).fill(c_chrome_hover()));
+    }
+
+    // Quick Access Toolbar cluster (driven by user's customized ribbon_config.qat)
+    for (i, &cmd) in s.ribbon_config.qat.iter().enumerate() {
+        let enabled = match cmd {
+            CommandId::Undo => !s.undo_stack.is_empty(),
+            CommandId::Redo => !s.redo_stack.is_empty(),
+            _ => true,
+        };
+        left = left.child(
+            chrome_icon_btn_owned(format!("qat-cmd-{i}"), cmd.icon(), 14.5, enabled, cmd.label())
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| s.execute_command(cmd, tx))
+        );
+    }
+    left = left
+        .child(el().w(1.0).h(16.0).mx(3.0).fill(c_chrome_hover()))
+        .child(
+            row()
+                .key("qat-ribbon-btn")
+                .h(24.0)
+                .px(6.0)
+                .gap(3.0)
+                .items_center()
+                .radius(5.0)
+                .fill(if s.popover == PopoverKind::RibbonModeMenu { c_chrome_hover() } else { Color::TRANSPARENT })
+                .hover(c_chrome_hover())
+                .label("Ribbon display options")
+                .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::RibbonModeMenu))
+                .child(icon(&icons::RIBBON_MODE, 13.5).color(c_chrome_text()))
+                .child(icon(&icons::CHEVRON_DOWN, 10.5).color(c_chrome_muted()))
+        );
+
+    let title_box = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(12.0)
+        .items_center()
+        .justify_center()
+        .child(
+            el()
+                .w(280.0)
+                .max_w(360.0)
+                .child(
+                    text_input(&s.title_edit, ui_style(12.8, 600.0, false, false))
+                        .key("sheet-title-input")
+                        .single_line()
+                        .w_full()
+                        .color(c_chrome_text())
+                        .placeholder("Untitled Sheet", c_chrome_muted())
+                        .label("Sheet title")
+                        .on_edit(|s: &mut AppState| &mut s.title_edit)
+                        .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.sync_title_to_model())
+                )
+        );
+
+    let mode_pill = row()
+        .key("btn-ribbon-mode")
+        .h(22.0)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .radius(5.0)
+        .fill(if s.popover == PopoverKind::RibbonModeMenu { c_chrome_hover() } else { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10) })
+        .hover(c_chrome_hover())
+        .label("Ribbon mode")
+        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::RibbonModeMenu))
+        .child(
+            text(s.ribbon_mode.short_label())
+                .font(ui_style(11.0, 550.0, false, false))
+                .color(c_chrome_text())
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 10.5).color(c_chrome_muted()));
+
+    let right = row()
+        .gap(6.0)
+        .items_center()
+        .child(mode_pill);
+
+    row()
+        .key("qat-bar")
+        .w_full()
+        .h(QAT_H)
+        .px(10.0)
+        .items_center()
+        .justify_between()
+        .fill(c_accent())
+        .border_sides(
+            [0.0, 0.0, if s.ribbon_mode == RibbonMode::Hidden { 1.0 } else { 0.0 }, 0.0],
+            c_accent_dark(),
+        )
+        .child(left)
+        .child(title_box)
+        .child(right)
+}
+
+fn ribbon_tab_bar(s: &AppState) -> El {
+    let mut tabs = row().gap(2.0).items_end().h_full();
+    for tab in s.ribbon_config.tabs.iter().filter(|t| t.visible) {
+        let active = s.active_tab_id == tab.id;
+        let tid = tab.id.clone();
+        tabs = tabs.child(
+            el()
+                .key(format!("ribbon-tab-{}", tab.id))
+                .h(TAB_BAR_H - 1.0)
+                .px(14.0)
+                .center()
+                .fill(if active { c_ribbon_bg() } else { Color::TRANSPARENT })
+                .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
+                .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(tid.clone()))
+                .child(
+                    text(tab.label.clone())
+                        .font(ui_style(11.8, if active { 600.0 } else { 500.0 }, false, false))
+                        .color(if active { c_accent_text() } else { c_chrome_text() })
+                )
+        );
+    }
+
+    let right_controls = row()
+        .gap(2.0)
+        .items_center()
+        .pb(2.0)
+        .child(
+            chrome_icon_btn("btn-ribbon-to-icons", &icons::CHEVRON_UP, 13.5, true, "Switch to Icons Only")
+                .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Icons))
+        )
+        .child(
+            chrome_icon_btn("btn-ribbon-hide", &icons::EYE_OFF, 13.0, true, "Hide ribbon")
+                .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Hidden))
+        );
+
+    row()
+        .key("ribbon-tab-bar")
+        .w_full()
+        .h(TAB_BAR_H)
+        .px(8.0)
+        .items_end()
+        .justify_between()
+        .fill(c_accent())
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
+        .child(tabs)
+        .child(right_controls)
+}
+
+fn ribbon_full_body(s: &AppState) -> El {
+    let mut bar = row()
+        .key("ribbon-body")
+        .w_full()
+        .h(RIBBON_FULL_H)
+        .px(8.0)
+        .py(4.0)
+        .gap(2.0)
+        .items_center()
+        .fill(c_ribbon_bg())
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider());
+
+    let Some(tab) = s.ribbon_config.tab_by_id(&s.active_tab_id) else {
+        return bar;
+    };
+
+    let mut first = true;
+    for group in tab.groups.iter().filter(|g| g.visible) {
+        if !first {
+            bar = bar.child(ribbon_divider().key(format!("rb-div-{}", group.id)));
+        }
+        first = false;
+        let grp_el = if RibbonConfig::is_unmodified_builtin_group(group) {
+            render_builtin_ribbon_group(s, group.builtin_key.as_deref().unwrap_or(""))
+        } else {
+            render_custom_ribbon_group(s, group)
+        };
+        bar = bar.child(grp_el.key(format!("rb-grp-{}", group.id)));
+    }
+
+    bar
+}
+
+fn render_custom_ribbon_group(s: &AppState, group: &RibbonGroupConfig) -> El {
+    let mut content = row().gap(2.0).items_center();
+    if group.commands.is_empty() {
+        content = content.child(
+            text("(Empty)")
+                .font(ui_style(10.2, 400.0, true, false))
+                .color(c_text_muted())
+        );
+    } else if group.commands.len() <= 3 {
+        for (ci, &cmd) in group.commands.iter().enumerate() {
+            let active = s.command_is_active(cmd);
+            content = content.child(
+                ribbon_large_btn_owned(
+                    format!("cg-{}-{ci}", group.id),
+                    cmd.icon(),
+                    cmd.short_label().to_string(),
+                    active,
+                )
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| s.execute_command(cmd, tx))
+            );
+        }
+    } else {
+        // Pack commands cleanly in 2-row compact columns so custom groups stay neat & dense
+        for (chunk_i, chunk) in group.commands.chunks(2).enumerate() {
+            let mut col_el = col().gap(2.0);
+            for (ci, &cmd) in chunk.iter().enumerate() {
+                let active = s.command_is_active(cmd);
+                col_el = col_el.child(
+                    ribbon_small_btn_owned(
+                        format!("cg-{}-{chunk_i}-{ci}", group.id),
+                        cmd.icon(),
+                        cmd.short_label().to_string(),
+                        active,
+                    )
+                    .on_press(move |s: &mut AppState, tx: &mut rune::Tx| s.execute_command(cmd, tx))
+                );
+            }
+            content = content.child(col_el);
+        }
+    }
+    ribbon_group_owned(group.label.clone(), content)
+}
+
+fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
+    let sheet = s.workbook.active();
+    let active_style = sheet.get_style(s.active);
+    let eff_align = sheet.effective_align(s.active);
+    let tc_color = active_style.text_color.map(Color::srgb).unwrap_or_else(c_text_primary);
+    let pct = (s.zoom * 100.0).round() as i32;
+
+    match key {
+        "home-clipboard" => ribbon_group(
+            "Clipboard",
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-paste", &icons::PASTE, "Paste", false)
+                        .on_press(|s: &mut AppState| s.paste_active())
+                )
+                .child(
+                    col()
+                        .gap(1.0)
+                        .child(
+                            ribbon_small_btn("rb-cut", &icons::CUT, "Cut", false)
+                                .on_press(|s: &mut AppState| s.cut_active())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-copy", &icons::COPY, "Copy", false)
+                                .on_press(|s: &mut AppState| s.copy_active())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-clear-fmt", &icons::ERASER, "Clear", false)
+                                .on_press(|s: &mut AppState| s.clear_formatting_selected())
+                        )
+                ),
+        ),
+        "home-font" => ribbon_group(
+            "Font",
+            col()
+                .gap(3.0)
+                .items_start()
+                .child(
+                    row()
+                        .gap(2.0)
+                        .items_center()
+                        .child(
+                            row()
+                                .key("rb-format")
+                                .h(23.0)
+                                .px(6.0)
+                                .gap(4.0)
+                                .items_center()
+                                .radius(4.0)
+                                .fill(if s.popover == PopoverKind::FormatMenu { c_accent_pill() } else { c_canvas_bg() })
+                                .border(1.0, c_ribbon_divider())
+                                .hover(c_ribbon_hover())
+                                .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FormatMenu))
+                                .child(
+                                    text(active_style.format.label())
+                                        .font(ui_style(11.0, 450.0, false, false))
+                                        .color(c_text_primary())
+                                )
+                                .child(icon(&icons::CHEVRON_DOWN, 10.0).color(c_text_muted()))
+                        )
+                        .child(
+                            el()
+                                .key("rb-bold")
+                                .size(23.0, 23.0)
+                                .center()
+                                .radius(4.0)
+                                .fill(if active_style.bold { c_accent_pill() } else { Color::TRANSPARENT })
+                                .hover(if active_style.bold { c_accent_pill() } else { c_ribbon_hover() })
+                                .label("Bold")
+                                .on_press(|s: &mut AppState| s.toggle_bold())
+                                .child(
+                                    text("B")
+                                        .font(ui_style(12.5, 700.0, false, false))
+                                        .color(if active_style.bold { c_accent_text() } else { c_toolbar_icon() })
+                                )
+                        )
+                        .child(
+                            el()
+                                .key("rb-italic")
+                                .size(23.0, 23.0)
+                                .center()
+                                .radius(4.0)
+                                .fill(if active_style.italic { c_accent_pill() } else { Color::TRANSPARENT })
+                                .hover(if active_style.italic { c_accent_pill() } else { c_ribbon_hover() })
+                                .label("Italic")
+                                .on_press(|s: &mut AppState| s.toggle_italic())
+                                .child(
+                                    text("I")
+                                        .font(ui_style(12.5, 500.0, true, false))
+                                        .color(if active_style.italic { c_accent_text() } else { c_toolbar_icon() })
+                                )
+                        )
+                )
+                .child(
+                    row()
+                        .gap(2.0)
+                        .items_center()
+                        .child(
+                            col()
+                                .key("rb-text-color")
+                                .size(24.0, 23.0)
+                                .items_center()
+                                .justify_center()
+                                .gap(1.0)
+                                .radius(4.0)
+                                .fill(if s.popover == PopoverKind::TextColor { c_accent_pill() } else { Color::TRANSPARENT })
+                                .hover(c_ribbon_hover())
+                                .label("Text color")
+                                .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::TextColor))
+                                .child(text("A").font(ui_style(11.4, 600.0, false, false)).color(c_toolbar_icon()))
+                                .child(el().w(12.0).h(2.0).radius(1.0).fill(tc_color))
+                        )
+                        .child(
+                            ribbon_icon_btn("rb-fill-color", &icons::FILL_BUCKET, 14.0, s.popover == PopoverKind::FillColor, "Fill color")
+                                .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FillColor))
+                        )
+                        .child(
+                            ribbon_icon_btn("rb-fmt-eraser", &icons::ERASER, 13.5, false, "Clear formatting")
+                                .on_press(|s: &mut AppState| s.clear_formatting_selected())
+                        )
+                        .child(el().w(1.0).h(15.0).mx(1.0).fill(c_ribbon_divider()))
+                        .child(
+                            ribbon_text_chip("rb-num-curr", "$", active_style.format == NumberFormat::Currency, "Currency")
+                                .on_press(|s: &mut AppState| s.set_format(NumberFormat::Currency))
+                        )
+                        .child(
+                            ribbon_text_chip("rb-num-pct", "%", active_style.format == NumberFormat::Percent, "Percent")
+                                .on_press(|s: &mut AppState| s.set_format(NumberFormat::Percent))
+                        )
+                        .child(
+                            ribbon_text_chip("rb-num-num", "#", active_style.format == NumberFormat::Number, "Number")
+                                .on_press(|s: &mut AppState| s.set_format(NumberFormat::Number))
+                        )
+                ),
+        ),
+        "home-alignment" => ribbon_group(
+            "Alignment",
+            row()
+                .gap(1.0)
+                .items_center()
+                .child(
+                    ribbon_icon_btn("rb-align-left", &icons::ALIGN_LEFT, 14.5, eff_align == HAlign::Left, "Align left")
+                        .on_press(|s: &mut AppState| s.set_align(HAlign::Left))
+                )
+                .child(
+                    ribbon_icon_btn("rb-align-center", &icons::ALIGN_CENTER, 14.5, eff_align == HAlign::Center, "Align center")
+                        .on_press(|s: &mut AppState| s.set_align(HAlign::Center))
+                )
+                .child(
+                    ribbon_icon_btn("rb-align-right", &icons::ALIGN_RIGHT, 14.5, eff_align == HAlign::Right, "Align right")
+                        .on_press(|s: &mut AppState| s.set_align(HAlign::Right))
+                ),
+        ),
+        "home-cells" => ribbon_group(
+            "Cells",
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-ins-row", &icons::ROW_INSERT, "+ Row", false)
+                                .on_press(|s: &mut AppState| s.insert_row_at_active())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-del-row", &icons::ROW_DELETE, "− Row", false)
+                                .on_press(|s: &mut AppState| s.delete_row_at_active())
+                        )
+                )
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-ins-col", &icons::COL_INSERT, "+ Col", false)
+                                .on_press(|s: &mut AppState| s.insert_col_at_active())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-del-col", &icons::COL_DELETE, "− Col", false)
+                                .on_press(|s: &mut AppState| s.delete_col_at_active())
+                        )
+                ),
+        ),
+        "home-styles" => ribbon_group(
+            "Styles",
+            col()
+                .gap(3.0)
+                .child(
+                    row()
+                        .gap(3.0)
+                        .child(style_preset_chip("rb-st-header", "Header", 0xDCECE0, 0x1B1F1C, true, false, "header"))
+                        .child(style_preset_chip("rb-st-total", "Total", 0xF1F3F1, 0x236B42, true, false, "total"))
+                )
+                .child(
+                    row()
+                        .gap(3.0)
+                        .child(style_preset_chip("rb-st-accent", "Highlight", 0xFDF1C2, 0x9A6700, true, false, "accent"))
+                        .child(style_preset_chip("rb-st-note", "Note", 0xDCE7FA, 0x2557A7, false, true, "note"))
+                ),
+        ),
+        "home-tools" => ribbon_group(
+            "Tools",
+            row()
+                .gap(1.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-sigma", &icons::SIGMA, "Formulas", s.popover == PopoverKind::FunctionsMenu)
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FunctionsMenu))
+                )
+                .child(
+                    ribbon_large_btn("rb-charts", &icons::BAR_CHART, "Charts", s.show_charts)
+                        .on_press(|s: &mut AppState| {
+                            if s.workbook.active().charts.is_empty() && !s.show_charts {
+                                s.add_chart_from_selection();
+                            } else {
+                                s.toggle_charts();
+                            }
+                        })
+                )
+                .child(
+                    ribbon_large_btn("rb-more", &icons::MORE_CIRCLE, "More", s.popover == PopoverKind::MoreMenu)
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::MoreMenu))
+                ),
+        ),
+        "insert-charts" => ribbon_group(
+            "Charts",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-ins-chart", &icons::BAR_CHART, "Add Chart", false)
+                        .on_press(|s: &mut AppState| s.add_chart_from_selection())
+                )
+                .child(
+                    ribbon_large_btn("rb-tog-charts", &icons::CHART_UP, "Show/Hide", s.show_charts)
+                        .on_press(|s: &mut AppState| s.toggle_charts())
+                ),
+        ),
+        "insert-sheets" => ribbon_group(
+            "Sheets",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-new-sheet", &icons::COMPOSE, "New Sheet", false)
+                        .on_press(|s: &mut AppState| s.new_sheet())
+                )
+                .child(
+                    ribbon_large_btn("rb-from-tpl", &icons::TEMPLATES, "Templates", false)
+                        .on_press(|s: &mut AppState| s.open_templates_modal())
+                )
+                .child(
+                    ribbon_small_btn("rb-dup-sheet", &icons::COPY, "Duplicate", false)
+                        .on_press(|s: &mut AppState| s.duplicate_active_sheet())
+                ),
+        ),
+        "insert-data" => ribbon_group(
+            "Data",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-ins-qfx", &icons::UPLOAD, "Import QFX", false)
+                        .on_press(|s: &mut AppState| s.import_qfx_dialog())
+                )
+                .child(
+                    ribbon_large_btn("rb-ins-csv", &icons::DOWNLOAD, "Export CSV", false)
+                        .on_press(|s: &mut AppState| s.export_active_csv())
+                ),
+        ),
+        "insert-organize" => ribbon_group(
+            "Organize",
+            col()
+                .gap(3.0)
+                .child(
+                    ribbon_small_btn("rb-new-folder", &icons::FOLDER_PLUS, "New Folder…", false)
+                        .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_new_folder_modal(tx))
+                )
+                .child(
+                    ribbon_small_btn("rb-save-tpl", &icons::SAVE, "Save as Template", false)
+                        .on_press(|s: &mut AppState| s.save_active_as_template())
+                ),
+        ),
+        "formulas-autosum" => ribbon_group(
+            "AutoSum",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-fn-sum", &icons::SIGMA, "AutoSum", false)
+                        .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=SUM(D2:D8)", tx))
+                )
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-fn-avg", &icons::HASH, "AVERAGE", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=AVERAGE(D2:D8)", tx))
+                        )
+                        .child(
+                            ribbon_small_btn("rb-fn-cnt", &icons::HASH, "COUNT", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=COUNT(D2:D8)", tx))
+                        )
+                        .child(
+                            ribbon_small_btn("rb-fn-max", &icons::HASH, "MIN / MAX", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=MAX(D2:D8)", tx))
+                        )
+                ),
+        ),
+        "formulas-logic" => ribbon_group(
+            "Logic & Lookup",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-fn-if", &icons::SIGMA, "IF", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=IF(D2>100, \"High\", \"Low\")", tx))
+                        )
+                        .child(
+                            ribbon_small_btn("rb-fn-countif", &icons::SIGMA, "COUNTIF", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=COUNTIF(E2:E8, \"Booked\")", tx))
+                        )
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-fn-sumif", &icons::SIGMA, "SUMIF", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=SUMIF(E2:E8, \"Booked\", D2:D8)", tx))
+                        )
+                        .child(
+                            ribbon_small_btn("rb-fn-vlookup", &icons::SIGMA, "VLOOKUP", false)
+                                .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=VLOOKUP(\"Booked\", E2:E8, 1, FALSE)", tx))
+                        )
+                ),
+        ),
+        "formulas-date" => ribbon_group(
+            "Date",
+            col()
+                .gap(3.0)
+                .child(
+                    ribbon_small_btn("rb-fn-today", &icons::CALENDAR, "TODAY()", false)
+                        .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=TODAY()", tx))
+                )
+                .child(
+                    ribbon_small_btn("rb-fn-days", &icons::CALENDAR, "DAYS(…)", false)
+                        .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.insert_function_snippet("=DAYS(\"Apr 18, 2027\", \"Apr 10, 2027\")", tx))
+                ),
+        ),
+        "formulas-library" => ribbon_group(
+            "Library",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-fn-all", &icons::SIGMA, "All f(x)", s.popover == PopoverKind::FunctionsMenu)
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FunctionsMenu))
+                )
+                .child(
+                    ribbon_large_btn("rb-fn-clear", &icons::ERASER, "Clear Cell", false)
+                        .on_press(|s: &mut AppState| s.clear_selected())
+                ),
+        ),
+        "file-workbook" => ribbon_group(
+            "Workbook",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-file-new", &icons::COMPOSE, "New Sheet", false)
+                        .on_press(|s: &mut AppState| s.new_sheet())
+                )
+                .child(
+                    ribbon_large_btn("rb-file-save", &icons::SAVE, "Save", false)
+                        .on_press(|s: &mut AppState| s.save_now())
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-file-dup", &icons::COPY, "Duplicate", false)
+                                .on_press(|s: &mut AppState| s.duplicate_active_sheet())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-file-del", &icons::TRASH, "Delete Sheet", false)
+                                .on_press(|s: &mut AppState| s.delete_active_sheet())
+                        )
+                ),
+        ),
+        "file-templates" => ribbon_group(
+            "Templates",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-file-tpl", &icons::TEMPLATES, "Gallery", false)
+                        .on_press(|s: &mut AppState| s.open_templates_modal())
+                )
+                .child(
+                    ribbon_small_btn("rb-file-save-tpl", &icons::SAVE, "Save Current", false)
+                        .on_press(|s: &mut AppState| s.save_active_as_template())
+                ),
+        ),
+        "file-io" => ribbon_group(
+            "Import / Export",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-file-qfx", &icons::UPLOAD, "Import QFX", false)
+                        .on_press(|s: &mut AppState| s.import_qfx_dialog())
+                )
+                .child(
+                    ribbon_large_btn("rb-file-csv", &icons::DOWNLOAD, "Export CSV", false)
+                        .on_press(|s: &mut AppState| s.export_active_csv())
+                ),
+        ),
+        "file-sync" => ribbon_group(
+            "Cloud Sync",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn_owned("rb-file-sync", &icons::CLOUD, s.sync_place_label(), s.sync_config.dir.is_some())
+                        .on_press(|s: &mut AppState| s.open_sync_menu())
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-file-sync-now", &icons::REFRESH, "Sync Now", false)
+                                .on_press(|s: &mut AppState| s.sync_now())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-file-sync-dir", &icons::FOLDER, "Show Folder", false)
+                                .on_press(|s: &mut AppState| s.open_sync_folder())
+                        )
+                ),
+        ),
+        "data-get" => ribbon_group(
+            "Get Data",
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-data-qfx", &icons::UPLOAD, "QFX", false)
+                        .on_press(|s: &mut AppState| s.import_qfx_dialog())
+                )
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-data-csv-in", &icons::CSV_FILE, "Import CSV", false)
+                                .on_press(|s: &mut AppState| s.import_csv_dialog())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-data-csv-out", &icons::DOWNLOAD, "Export CSV", false)
+                                .on_press(|s: &mut AppState| s.export_active_csv())
+                        )
+                ),
+        ),
+        "data-refresh" => ribbon_group(
+            "Queries",
+            col()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    ribbon_small_btn("rb-data-refresh", &icons::REFRESH, "Refresh All", false)
+                        .on_press(|s: &mut AppState| s.refresh_all_data())
+                )
+                .child(
+                    ribbon_small_btn("rb-data-sync", &icons::CLOUD, "Sync", s.sync_config.dir.is_some())
+                        .on_press(|s: &mut AppState| s.open_sync_menu())
+                ),
+        ),
+        "data-sort" => ribbon_group(
+            "Sort & Filter",
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-data-sort-asc", &icons::SORT_ASC, "Sort A–Z", false)
+                                .on_press(|s: &mut AppState| s.sort_active_col(true))
+                        )
+                        .child(
+                            ribbon_small_btn("rb-data-sort-desc", &icons::SORT_DESC, "Sort Z–A", false)
+                                .on_press(|s: &mut AppState| s.sort_active_col(false))
+                        )
+                )
+                .child(
+                    ribbon_large_btn("rb-data-filter", &icons::FILTER, "Filter", s.filter_enabled)
+                        .on_press(|s: &mut AppState| s.toggle_filter())
+                )
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-data-clear-f", &icons::FILTER_OFF, "Clear", false)
+                                .on_press(|s: &mut AppState| s.clear_filter())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-data-reapply", &icons::REFRESH, "Reapply", false)
+                                .on_press(|s: &mut AppState| s.reapply_filter())
+                        )
+                ),
+        ),
+        "data-tools" => ribbon_group(
+            "Data Tools",
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-data-dedupe", &icons::DEDUPE, "Dedupe", false)
+                                .on_press(|s: &mut AppState| s.remove_duplicates_active())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-data-split", &icons::SPLIT_COLS, "Split Cols", false)
+                                .on_press(|s: &mut AppState| s.text_to_columns_active())
+                        )
+                )
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-data-trim", &icons::SPARK_TRIM, "Trim", false)
+                                .on_press(|s: &mut AppState| s.trim_selected())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-data-filldown", &icons::FILL_DOWN, "Fill Down", false)
+                                .on_press(|s: &mut AppState| s.fill_down_selected())
+                        )
+                )
+                .child(
+                    ribbon_large_btn(
+                        "rb-data-val",
+                        &icons::SHIELD_CHECK,
+                        "Validate",
+                        s.validation_rule != ValidationRule::None || s.popover == PopoverKind::ValidationMenu,
+                    )
+                    .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::ValidationMenu))
+                ),
+        ),
+        "data-outline" => ribbon_group(
+            "Outline",
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-data-subtotal", &icons::SUBTOTAL, "Subtotal", false)
+                        .on_press(|s: &mut AppState| s.add_subtotal_active())
+                )
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            ribbon_small_btn("rb-data-freeze", &icons::FREEZE_HEADER, "Freeze", s.freeze_header)
+                                .on_press(|s: &mut AppState| s.toggle_freeze_header())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-data-stats", &icons::BAR_CHART, "Stats", false)
+                                .on_press(|s: &mut AppState| s.show_column_stats_toast())
+                        )
+                ),
+        ),
+        "view-display" => ribbon_group(
+            "Ribbon Display",
+            row()
+                .gap(3.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-view-full", &icons::LAYOUT_FULL, "Full", s.ribbon_mode == RibbonMode::Full)
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Full))
+                )
+                .child(
+                    ribbon_large_btn("rb-view-icons", &icons::LAYOUT_ICONS, "Icons Only", s.ribbon_mode == RibbonMode::Icons)
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Icons))
+                )
+                .child(
+                    ribbon_large_btn("rb-view-hide", &icons::EYE_OFF, "Hide", s.ribbon_mode == RibbonMode::Hidden)
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Hidden))
+                )
+                .child(
+                    ribbon_large_btn("rb-view-customize", &icons::RIBBON_MODE, "Customize", s.show_customize_modal)
+                        .on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::Ribbon))
+                ),
+        ),
+        "view-panels" => ribbon_group(
+            "Panels",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn("rb-view-sidebar", &icons::SIDEBAR, "Sidebar", s.sidebar_open)
+                        .on_press(|s: &mut AppState| s.sidebar_open = !s.sidebar_open)
+                )
+                .child(
+                    ribbon_large_btn("rb-view-charts", &icons::BAR_CHART, "Charts", s.show_charts)
+                        .on_press(|s: &mut AppState| s.toggle_charts())
+                ),
+        ),
+        "view-zoom" => ribbon_group(
+            "Zoom",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_icon_btn("rb-zoom-out", &icons::MINUS, 14.0, false, "Zoom out")
+                        .on_press(|s: &mut AppState| s.adjust_zoom(-0.1))
+                )
+                .child(
+                    el()
+                        .key("rb-zoom-reset")
+                        .h(24.0)
+                        .px(10.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_ribbon_hover())
+                        .on_press(|s: &mut AppState| s.set_zoom(1.0))
+                        .child(
+                            text(format!("{pct}%"))
+                                .font(ui_style(11.6, 550.0, false, true))
+                                .color(c_text_primary())
+                        )
+                )
+                .child(
+                    ribbon_icon_btn("rb-zoom-in", &icons::PLUS, 14.0, false, "Zoom in")
+                        .on_press(|s: &mut AppState| s.adjust_zoom(0.1))
+                ),
+        ),
+        _ => el(),
+    }
+}
+
+fn ribbon_icons_bar(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let active_style = sheet.get_style(s.active);
+    let eff_align = sheet.effective_align(s.active);
+    let tc_color = active_style.text_color.map(Color::srgb).unwrap_or_else(c_text_primary);
+
+    row()
+        .key("ribbon-icons-bar")
+        .w_full()
+        .h(RIBBON_ICONS_H)
+        .px(10.0)
+        .gap(3.0)
+        .items_center()
+        .justify_between()
+        .fill(c_ribbon_bg())
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
+        .child(
+            row()
+                .gap(2.0)
+                .items_center()
+                // Clipboard
+                .child(
+                    ribbon_icon_btn("ri-paste", &icons::PASTE, 14.5, false, "Paste")
+                        .on_press(|s: &mut AppState| s.paste_active())
+                )
+                .child(
+                    ribbon_icon_btn("ri-cut", &icons::CUT, 14.0, false, "Cut")
+                        .on_press(|s: &mut AppState| s.cut_active())
+                )
+                .child(
+                    ribbon_icon_btn("ri-copy", &icons::COPY, 14.0, false, "Copy")
+                        .on_press(|s: &mut AppState| s.copy_active())
+                )
+                .child(el().w(1.0).h(18.0).mx(4.0).fill(c_ribbon_divider()))
+                // Formatting
+                .child(
+                    el()
+                        .key("ri-bold")
+                        .size(26.0, 26.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(if active_style.bold { c_accent_pill() } else { Color::TRANSPARENT })
+                        .hover(if active_style.bold { c_accent_pill() } else { c_ribbon_hover() })
+                        .label("Bold")
+                        .on_press(|s: &mut AppState| s.toggle_bold())
+                        .child(
+                            text("B")
+                                .font(ui_style(13.0, 700.0, false, false))
+                                .color(if active_style.bold { c_accent_text() } else { c_toolbar_icon() })
+                        )
+                )
+                .child(
+                    el()
+                        .key("ri-italic")
+                        .size(26.0, 26.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(if active_style.italic { c_accent_pill() } else { Color::TRANSPARENT })
+                        .hover(if active_style.italic { c_accent_pill() } else { c_ribbon_hover() })
+                        .label("Italic")
+                        .on_press(|s: &mut AppState| s.toggle_italic())
+                        .child(
+                            text("I")
+                                .font(ui_style(13.0, 500.0, true, false))
+                                .color(if active_style.italic { c_accent_text() } else { c_toolbar_icon() })
+                        )
+                )
+                .child(
+                    col()
+                        .key("ri-text-color")
+                        .size(26.0, 26.0)
+                        .items_center()
+                        .justify_center()
+                        .gap(1.0)
+                        .radius(5.0)
+                        .fill(if s.popover == PopoverKind::TextColor { c_accent_pill() } else { Color::TRANSPARENT })
+                        .hover(c_ribbon_hover())
+                        .label("Text color")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::TextColor))
+                        .child(text("A").font(ui_style(12.0, 600.0, false, false)).color(c_toolbar_icon()))
+                        .child(el().w(12.0).h(2.0).radius(1.0).fill(tc_color))
+                )
+                .child(
+                    ribbon_icon_btn("ri-fill-color", &icons::FILL_BUCKET, 14.5, s.popover == PopoverKind::FillColor, "Fill color")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FillColor))
+                )
+                .child(
+                    ribbon_icon_btn("ri-format", &icons::HASH, 14.0, s.popover == PopoverKind::FormatMenu, "Number format")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FormatMenu))
+                )
+                .child(
+                    ribbon_icon_btn("ri-eraser", &icons::ERASER, 14.0, false, "Clear formatting")
+                        .on_press(|s: &mut AppState| s.clear_formatting_selected())
+                )
+                .child(el().w(1.0).h(18.0).mx(4.0).fill(c_ribbon_divider()))
+                // Alignment
+                .child(
+                    ribbon_icon_btn("ri-align-l", &icons::ALIGN_LEFT, 14.5, eff_align == HAlign::Left, "Align left")
+                        .on_press(|s: &mut AppState| s.set_align(HAlign::Left))
+                )
+                .child(
+                    ribbon_icon_btn("ri-align-c", &icons::ALIGN_CENTER, 14.5, eff_align == HAlign::Center, "Align center")
+                        .on_press(|s: &mut AppState| s.set_align(HAlign::Center))
+                )
+                .child(
+                    ribbon_icon_btn("ri-align-r", &icons::ALIGN_RIGHT, 14.5, eff_align == HAlign::Right, "Align right")
+                        .on_press(|s: &mut AppState| s.set_align(HAlign::Right))
+                )
+                .child(el().w(1.0).h(18.0).mx(4.0).fill(c_ribbon_divider()))
+                // Number quick icons
+                .child(
+                    ribbon_text_chip("ri-curr", "$", active_style.format == NumberFormat::Currency, "Currency")
+                        .on_press(|s: &mut AppState| s.set_format(NumberFormat::Currency))
+                )
+                .child(
+                    ribbon_text_chip("ri-pct", "%", active_style.format == NumberFormat::Percent, "Percent")
+                        .on_press(|s: &mut AppState| s.set_format(NumberFormat::Percent))
+                )
+                .child(el().w(1.0).h(18.0).mx(4.0).fill(c_ribbon_divider()))
+                // Cells
+                .child(
+                    ribbon_icon_btn("ri-ins-row", &icons::ROW_INSERT, 14.5, false, "Insert row")
+                        .on_press(|s: &mut AppState| s.insert_row_at_active())
+                )
+                .child(
+                    ribbon_icon_btn("ri-del-row", &icons::ROW_DELETE, 14.5, false, "Delete row")
+                        .on_press(|s: &mut AppState| s.delete_row_at_active())
+                )
+                .child(
+                    ribbon_icon_btn("ri-ins-col", &icons::COL_INSERT, 14.5, false, "Insert column")
+                        .on_press(|s: &mut AppState| s.insert_col_at_active())
+                )
+                .child(
+                    ribbon_icon_btn("ri-del-col", &icons::COL_DELETE, 14.5, false, "Delete column")
+                        .on_press(|s: &mut AppState| s.delete_col_at_active())
+                )
+                .child(el().w(1.0).h(18.0).mx(4.0).fill(c_ribbon_divider()))
+                // Tools
+                .child(
+                    ribbon_icon_btn("ri-sigma", &icons::SIGMA, 14.0, s.popover == PopoverKind::FunctionsMenu, "Formulas")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FunctionsMenu))
+                )
+                .child(
+                    ribbon_icon_btn("ri-charts", &icons::BAR_CHART, 14.5, s.show_charts, "Toggle charts")
+                        .on_press(|s: &mut AppState| {
+                            if s.workbook.active().charts.is_empty() && !s.show_charts {
+                                s.add_chart_from_selection();
+                            } else {
+                                s.toggle_charts();
+                            }
+                        })
+                )
+                .child(
+                    ribbon_icon_btn("ri-qfx", &icons::UPLOAD, 14.0, false, "Import QFX / OFX")
+                        .on_press(|s: &mut AppState| s.import_qfx_dialog())
+                )
+                .child(
+                    ribbon_icon_btn("ri-csv", &icons::DOWNLOAD, 14.0, false, "Export CSV")
+                        .on_press(|s: &mut AppState| s.export_active_csv())
+                )
+                .child(
+                    ribbon_icon_btn("ri-more", &icons::MORE_CIRCLE, 15.5, s.popover == PopoverKind::MoreMenu, "More actions")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::MoreMenu))
+                )
+        )
+        .child(
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(
+                    ribbon_icon_btn("ri-expand", &icons::CHEVRON_DOWN, 13.5, false, "Expand full ribbon")
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Full))
+                )
+                .child(
+                    ribbon_icon_btn("ri-hide", &icons::EYE_OFF, 13.0, false, "Hide ribbon")
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Hidden))
+                )
+        )
+}
+
+fn status_bar(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let total_sheets = s.workbook.sheets.len().max(1);
+    let idx = s
+        .workbook
+        .sheets
+        .iter()
+        .position(|sh| sh.id == s.workbook.active_id)
+        .map(|i| i + 1)
+        .unwrap_or(1);
+
+    let mut left = row().gap(10.0).items_center().grow(1.0).min_w(0.0);
+    left = left.child(
+        text(format!("Sheet {idx} of {total_sheets}"))
+            .font(ui_style(11.0, 450.0, false, true))
+            .color(c_text_secondary())
+    );
+
     let (sel_a, sel_b) = s.selected_bounds();
     if sel_a != sel_b {
         let stats = sheet.selection_stats(sel_a, sel_b);
@@ -622,46 +1616,309 @@ fn main_pane(s: &AppState) -> El {
             }
         }
         parts.push(format!("Count: {}", stats.count));
-        pane = pane.child(
-            row()
-                .key("stats-bar")
-                .w_full()
-                .h(26.0)
-                .px(14.0)
-                .items_center()
-                .justify_end()
-                .gap(12.0)
-                .fill(c_header_bg())
-                .border_sides([1.0, 0.0, 0.0, 0.0], c_border())
-                .child(
-                    text(parts.join("   ·   "))
-                        .font(ui_style(11.5, 500.0, false, true))
-                        .color(c_text_secondary())
-                )
-        );
+        left = left
+            .child(el().w(1.0).h(12.0).fill(c_ribbon_divider()))
+            .child(
+                text(parts.join("   ·   "))
+                    .font(ui_style(11.0, 500.0, false, true))
+                    .color(c_accent_text())
+                    .truncate()
+            );
     } else if let Some(msg) = &s.status_toast {
-        pane = pane.child(
+        left = left.child(
             row()
-                .key("toast-bar")
-                .w_full()
-                .h(26.0)
-                .px(14.0)
+                .h(18.0)
+                .px(7.0)
+                .gap(5.0)
                 .items_center()
-                .justify_between()
+                .radius(4.0)
                 .fill(c_accent_pill())
-                .child(text(msg.clone()).font(ui_style(11.5, 500.0, false, false)).color(c_accent_text()))
                 .child(
-                    icon_btn("btn-close-toast", &icons::CLOSE, 12.0, false, "Dismiss")
+                    text(msg.clone())
+                        .font(ui_style(10.8, 500.0, false, false))
+                        .color(c_accent_text())
+                        .truncate()
+                )
+                .child(
+                    el()
+                        .key("btn-close-toast")
+                        .size(14.0, 14.0)
+                        .center()
+                        .radius(3.0)
+                        .hover(c_hover())
                         .on_press(|s: &mut AppState| s.status_toast = None)
+                        .child(icon(&icons::CLOSE, 10.0).color(c_accent_text()))
                 )
         );
+    } else {
+        left = left
+            .child(el().w(1.0).h(12.0).fill(c_ribbon_divider()))
+            .child(
+                text(format!("Ready · {}", s.active.a1()))
+                    .font(ui_style(11.0, 400.0, false, true))
+                    .color(c_text_muted())
+            );
     }
 
-    pane
+    // Zoom track (0.8 -> 1.5 mapped to 0..1)
+    let pct = (s.zoom * 100.0).round() as i32;
+    let frac = ((s.zoom - 0.8) / 0.7).clamp(0.0, 1.0);
+    let track_w = 72.0;
+    let thumb_x = (track_w - 6.0) * frac;
+
+    let views_btn = row()
+        .key("status-views-btn")
+        .h(20.0)
+        .px(7.0)
+        .gap(4.0)
+        .items_center()
+        .radius(4.0)
+        .fill(if s.popover == PopoverKind::RibbonModeStatusMenu { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(c_hover())
+        .label("Ribbon views")
+        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::RibbonModeStatusMenu))
+        .child(icon(&icons::GRID, 12.0).color(c_accent()))
+        .child(
+            text(format!("Views · {}", s.ribbon_mode.short_label()))
+                .font(ui_style(10.8, 500.0, false, false))
+                .color(c_text_secondary())
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 9.5).color(c_text_muted()));
+
+    let right = row()
+        .gap(6.0)
+        .items_center()
+        .child(views_btn)
+        .child(el().w(1.0).h(14.0).fill(c_ribbon_divider()))
+        .child(
+            el()
+                .key("status-zoom-pct")
+                .px(3.0)
+                .h(18.0)
+                .center()
+                .radius(3.0)
+                .hover(c_hover())
+                .on_press(|s: &mut AppState| s.set_zoom(1.0))
+                .child(
+                    text(format!("{pct}%"))
+                        .font(ui_style(10.6, 500.0, false, true))
+                        .color(c_text_secondary())
+                )
+        )
+        .child(
+            el()
+                .key("status-zoom-out")
+                .size(18.0, 18.0)
+                .center()
+                .radius(3.0)
+                .hover(c_hover())
+                .label("Zoom out")
+                .on_press(|s: &mut AppState| s.adjust_zoom(-0.1))
+                .child(icon(&icons::MINUS, 11.0).color(c_text_secondary()))
+        )
+        .child(
+            el()
+                .w(track_w)
+                .h(14.0)
+                .items_center()
+                .child(
+                    el()
+                        .w(track_w)
+                        .h(2.0)
+                        .radius(1.0)
+                        .fill(c_ribbon_divider())
+                )
+                .child(
+                    el()
+                        .size(6.0, 10.0)
+                        .radius(2.0)
+                        .fill(c_accent())
+                        .absolute(thumb_x, 2.0)
+                )
+        )
+        .child(
+            el()
+                .key("status-zoom-in")
+                .size(18.0, 18.0)
+                .center()
+                .radius(3.0)
+                .hover(c_hover())
+                .label("Zoom in")
+                .on_press(|s: &mut AppState| s.adjust_zoom(0.1))
+                .child(icon(&icons::PLUS, 11.0).color(c_text_secondary()))
+        );
+
+    row()
+        .key("status-bar")
+        .w_full()
+        .h(STATUS_BAR_H)
+        .px(10.0)
+        .items_center()
+        .justify_between()
+        .fill(c_status_bg())
+        .border_sides([1.0, 0.0, 0.0, 0.0], c_ribbon_divider())
+        .child(left)
+        .child(right)
 }
 
-fn toolbar_spacer() -> El {
-    el().w(6.0).h(1.0)
+fn ribbon_divider() -> El {
+    el().w(1.0).h(66.0).mx(2.0).fill(c_ribbon_divider())
+}
+
+fn ribbon_group(label: &'static str, content: El) -> El {
+    ribbon_group_owned(label.to_string(), content)
+}
+
+fn ribbon_group_owned(label: String, content: El) -> El {
+    col()
+        .h(RIBBON_FULL_H - 8.0)
+        .px(4.0)
+        .justify_between()
+        .items_center()
+        .child(
+            el()
+                .grow(1.0)
+                .items_center()
+                .justify_center()
+                .child(content)
+        )
+        .child(
+            text(label)
+                .font(ui_style(9.6, 500.0, false, false))
+                .color(c_text_muted())
+        )
+}
+
+fn ribbon_large_btn(key: &'static str, ic: &'static rune::Icon, label: &'static str, active: bool) -> El {
+    ribbon_large_btn_owned(key.to_string(), ic, label.to_string(), active)
+}
+
+fn ribbon_large_btn_owned(key: impl Into<String>, ic: &'static rune::Icon, label: String, active: bool) -> El {
+    col()
+        .key(key.into())
+        .min_w(42.0)
+        .h(54.0)
+        .px(5.0)
+        .gap(3.0)
+        .items_center()
+        .justify_center()
+        .radius(5.0)
+        .fill(if active { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(if active { c_accent_pill() } else { c_ribbon_hover() })
+        .child(icon(ic, 19.0).color(if active { c_accent_text() } else { c_accent() }))
+        .child(
+            text(label)
+                .font(ui_style(10.0, if active { 600.0 } else { 500.0 }, false, false))
+                .color(if active { c_accent_text() } else { c_text_primary() })
+                .truncate()
+        )
+}
+
+fn ribbon_small_btn(key: &'static str, ic: &'static rune::Icon, label: &'static str, active: bool) -> El {
+    ribbon_small_btn_owned(key.to_string(), ic, label.to_string(), active)
+}
+
+fn ribbon_small_btn_owned(key: impl Into<String>, ic: &'static rune::Icon, label: String, active: bool) -> El {
+    row()
+        .key(key.into())
+        .h(18.0)
+        .px(4.0)
+        .gap(3.0)
+        .items_center()
+        .radius(4.0)
+        .fill(if active { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(if active { c_accent_pill() } else { c_ribbon_hover() })
+        .child(icon(ic, 11.5).color(if active { c_accent_text() } else { c_toolbar_icon() }))
+        .child(
+            text(label)
+                .font(ui_style(10.2, if active { 600.0 } else { 450.0 }, false, false))
+                .color(if active { c_accent_text() } else { c_text_primary() })
+        )
+}
+
+fn ribbon_icon_btn(key: &'static str, ic: &'static rune::Icon, sz: f32, active: bool, label: &'static str) -> El {
+    el()
+        .key(key)
+        .size(24.0, 23.0)
+        .center()
+        .radius(4.0)
+        .fill(if active { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(if active { c_accent_pill() } else { c_ribbon_hover() })
+        .label(label)
+        .child(icon(ic, sz).color(if active { c_accent_text() } else { c_toolbar_icon() }))
+}
+
+fn ribbon_text_chip(key: &'static str, label: &'static str, active: bool, aria: &'static str) -> El {
+    el()
+        .key(key)
+        .size(22.0, 23.0)
+        .center()
+        .radius(4.0)
+        .fill(if active { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(if active { c_accent_pill() } else { c_ribbon_hover() })
+        .label(aria)
+        .child(
+            text(label)
+                .font(ui_style(12.0, 600.0, false, true))
+                .color(if active { c_accent_text() } else { c_toolbar_icon() })
+        )
+}
+
+fn style_preset_chip(
+    key: &'static str,
+    label: &'static str,
+    fill_hex: u32,
+    text_hex: u32,
+    bold: bool,
+    italic: bool,
+    preset: &'static str,
+) -> El {
+    row()
+        .key(key)
+        .w(74.0)
+        .h(22.0)
+        .px(4.0)
+        .gap(4.0)
+        .items_center()
+        .radius(4.0)
+        .fill(c_canvas_bg())
+        .border(1.0, c_ribbon_divider())
+        .hover(c_ribbon_hover())
+        .on_press(move |s: &mut AppState| s.apply_preset_style(preset))
+        .child(
+            el()
+                .w(18.0)
+                .h(14.0)
+                .center()
+                .radius(2.5)
+                .fill(Color::srgb(fill_hex))
+                .child(
+                    text("A")
+                        .font(ui_style(9.5, if bold { 700.0 } else { 500.0 }, italic, false))
+                        .color(Color::srgb(text_hex))
+                )
+        )
+        .child(
+            text(label)
+                .font(ui_style(9.6, 500.0, false, false))
+                .color(c_text_primary())
+                .truncate()
+        )
+}
+
+fn chrome_icon_btn(key: &'static str, ic: &'static rune::Icon, sz: f32, enabled: bool, label: &'static str) -> El {
+    chrome_icon_btn_owned(key.to_string(), ic, sz, enabled, label)
+}
+
+fn chrome_icon_btn_owned(key: impl Into<String>, ic: &'static rune::Icon, sz: f32, enabled: bool, label: &'static str) -> El {
+    el()
+        .key(key.into())
+        .size(24.0, 24.0)
+        .center()
+        .radius(5.0)
+        .hover(if enabled { c_chrome_hover() } else { Color::TRANSPARENT })
+        .label(label)
+        .child(icon(ic, sz).color(if enabled { c_chrome_text() } else { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x55) }))
 }
 
 fn icon_btn(key: &'static str, ic: &'static rune::Icon, sz: f32, active: bool, label: &'static str) -> El {
@@ -680,27 +1937,33 @@ fn spreadsheet_grid(s: &AppState) -> El {
     let sheet = s.workbook.active();
     let (sel_a, sel_b) = s.selected_bounds();
     let ref_ranges = s.formula_refs_for_active();
+    let invalid_cells = sheet.invalid_cells_for_rule(s.validation_col, s.validation_rule);
+    let filter_query = if s.filter_enabled { s.filter_edit.text.clone() } else { String::new() };
+    let z = s.zoom;
+    let col_hdr_h = COL_HDR_H * z;
+    let row_hdr_w = ROW_HDR_W * z;
+    let row_h = ROW_H * z;
 
     // Column header row
     let mut hdr_row = row()
         .key("col-headers")
-        .h(COL_HDR_H)
+        .h(col_hdr_h)
         .fill(c_header_bg())
         .child(
             el()
-                .w(ROW_HDR_W)
-                .h(COL_HDR_H)
+                .w(row_hdr_w)
+                .h(col_hdr_h)
                 .fill(c_header_bg())
                 .border_sides([0.0, 1.0, 1.0, 0.0], c_grid_line())
         );
 
     for c in 0..sheet.col_count {
-        let w = sheet.col_width(c);
+        let w = sheet.col_width(c) * z;
         let is_sel_col = c >= sel_a.col && c <= sel_b.col;
         let hdr = el()
             .key(format!("col-hdr-{c}"))
             .w(w)
-            .h(COL_HDR_H)
+            .h(col_hdr_h)
             .center()
             .fill(if is_sel_col { c_header_active_bg() } else { c_header_bg() })
             .border_sides(
@@ -715,7 +1978,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
             })
             .child(
                 text(col_to_letters(c))
-                    .font(ui_style(11.5, if is_sel_col { 600.0 } else { 500.0 }, false, false))
+                    .font(ui_style(11.5 * z, if is_sel_col { 600.0 } else { 500.0 }, false, false))
                     .color(if is_sel_col { c_accent_text() } else { c_text_muted() })
             );
         hdr_row = hdr_row.child(hdr);
@@ -725,11 +1988,14 @@ fn spreadsheet_grid(s: &AppState) -> El {
 
     // Show up to 28 visible rows comfortably with full scroll support for all rows
     for r in 0..sheet.row_count {
+        if s.filter_enabled && !sheet.row_matches_filter(r, s.filter_col, &filter_query) {
+            continue;
+        }
         let is_sel_row = r >= sel_a.row && r <= sel_b.row;
         let row_hdr = el()
             .key(format!("row-hdr-{r}"))
-            .w(ROW_HDR_W)
-            .h(ROW_H)
+            .w(row_hdr_w)
+            .h(row_h)
             .center()
             .fill(if is_sel_row { c_header_active_bg() } else { c_canvas_bg() })
             .border_sides(
@@ -744,15 +2010,15 @@ fn spreadsheet_grid(s: &AppState) -> El {
             })
             .child(
                 text((r + 1).to_string())
-                    .font(ui_style(11.2, if is_sel_row { 600.0 } else { 400.0 }, false, true))
+                    .font(ui_style(11.2 * z, if is_sel_row { 600.0 } else { 400.0 }, false, true))
                     .color(if is_sel_row { c_accent_text() } else { c_text_muted() })
             );
 
-        let mut grid_row = row().key(format!("row-{r}")).h(ROW_H).child(row_hdr);
+        let mut grid_row = row().key(format!("row-{r}")).h(row_h).child(row_hdr);
 
         for c in 0..sheet.col_count {
             let pos = CellPos::new(c, r);
-            let w = sheet.col_width(c);
+            let w = sheet.col_width(c) * z;
             let style = sheet.get_style(pos);
             let display = sheet.display_text(pos);
             let eff_align = sheet.effective_align(pos);
@@ -760,8 +2026,11 @@ fn spreadsheet_grid(s: &AppState) -> El {
             let in_sel = c >= sel_a.col && c <= sel_b.col && r >= sel_a.row && r <= sel_b.row;
             let in_ref = ref_ranges.iter().any(|(a, b)| c >= a.col && c <= b.col && r >= a.row && r <= b.row);
             let is_err = matches!(sheet.get_value(pos), crate::formula::Value::Error(_));
+            let is_invalid = invalid_cells.contains(&pos);
 
-            let bg = if let Some(hex) = style.fill_color {
+            let bg = if is_invalid {
+                Color::srgb(0xFEF3C7)
+            } else if let Some(hex) = style.fill_color {
                 Color::srgb(hex)
             } else if in_sel && !is_active {
                 c_selection_wash()
@@ -771,20 +2040,25 @@ fn spreadsheet_grid(s: &AppState) -> El {
 
             let fg = if is_err {
                 c_error_text()
+            } else if is_invalid {
+                Color::srgb(0x92400E)
             } else if let Some(hex) = style.text_color {
                 Color::srgb(hex)
             } else {
                 c_text_primary()
             };
 
+            let bottom_color = if s.freeze_header && r == 0 { c_accent() } else { c_grid_line() };
+            let bottom_w = if s.freeze_header && r == 0 { 2.0 } else { 1.0 };
+
             let mut cell_box = el()
                 .key(format!("cell-{c}-{r}"))
                 .w(w)
-                .h(ROW_H)
-                .px(8.0)
+                .h(row_h)
+                .px(8.0 * z)
                 .items_center()
                 .fill(bg)
-                .border_sides([0.0, 1.0, 1.0, 0.0], c_grid_line())
+                .border_sides([0.0, 1.0, bottom_w, 0.0], bottom_color)
                 .on_press(move |s: &mut AppState| s.select_cell(pos, false))
                 .on_double_press(move |s: &mut AppState, tx: &mut rune::Tx| s.start_cell_edit(pos, tx));
 
@@ -803,16 +2077,18 @@ fn spreadsheet_grid(s: &AppState) -> El {
                         .size(6.0, 6.0)
                         .radius(1.0)
                         .fill(c_accent())
-                        .absolute(w - 3.5, ROW_H - 3.5)
+                        .absolute(w - 3.5, row_h - 3.5)
                 );
             } else if in_ref {
                 cell_box = cell_box.border(1.2, c_ref_highlight());
+            } else if is_invalid {
+                cell_box = cell_box.border(1.2, Color::srgb(0xD97706));
             }
 
             if !display.is_empty() {
                 cell_box = cell_box.child(
                     text(display)
-                        .font(ui_style(12.2, if style.bold { 600.0 } else { 400.0 }, style.italic, true))
+                        .font(ui_style(12.2 * z, if style.bold { 600.0 } else { 400.0 }, style.italic, true))
                         .color(fg)
                         .truncate()
                 );
@@ -983,6 +2259,7 @@ fn popover_overlay(s: &AppState) -> El {
                 .child(menu_item("m-dup", "Duplicate Sheet", false).on_press(|s: &mut AppState| s.duplicate_active_sheet()))
                 .child(menu_item("m-qfx", "Import QFX / OFX…", false).on_press(|s: &mut AppState| s.import_qfx_dialog()))
                 .child(menu_item("m-csv", "Export CSV", false).on_press(|s: &mut AppState| s.export_active_csv()))
+                .child(menu_item("m-customize", "Customize Ribbon…", false).on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::Ribbon)))
                 .child(menu_item("m-del-sheet", "Delete Sheet", false).on_press(|s: &mut AppState| s.delete_active_sheet()))
         }
         PopoverKind::SyncMenu => {
@@ -1046,6 +2323,60 @@ fn popover_overlay(s: &AppState) -> El {
             }
             m
         }
+        PopoverKind::RibbonModeMenu | PopoverKind::RibbonModeStatusMenu => {
+            menu_card("ribbon-mode-menu", 204.0)
+                .child(
+                    el()
+                        .px(10.0)
+                        .py(4.0)
+                        .child(
+                            text("Ribbon Display")
+                                .font(ui_style(10.6, 600.0, false, false))
+                                .color(c_text_muted())
+                        )
+                )
+                .child(
+                    ribbon_mode_menu_item("rm-full", &icons::LAYOUT_FULL, "Full Ribbon", s.ribbon_mode == RibbonMode::Full)
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Full))
+                )
+                .child(
+                    ribbon_mode_menu_item("rm-icons", &icons::LAYOUT_ICONS, "Icons Only", s.ribbon_mode == RibbonMode::Icons)
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Icons))
+                )
+                .child(
+                    ribbon_mode_menu_item("rm-hidden", &icons::EYE_OFF, "Hidden", s.ribbon_mode == RibbonMode::Hidden)
+                        .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Hidden))
+                )
+                .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+                .child(
+                    ribbon_mode_menu_item("rm-customize-rb", &icons::RIBBON_MODE, "Customize Ribbon…", false)
+                        .on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::Ribbon))
+                )
+                .child(
+                    ribbon_mode_menu_item("rm-customize-qat", &icons::SAVE, "Customize Toolbar…", false)
+                        .on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::QuickAccess))
+                )
+        }
+        PopoverKind::ValidationMenu => {
+            let mut m = menu_card("validation-menu", 204.0).child(
+                el().px(10.0).py(4.0).child(
+                    text(format!(
+                        "Validate Column {}",
+                        col_to_letters(s.active.col)
+                    ))
+                    .font(ui_style(10.6, 600.0, false, false))
+                    .color(c_text_muted()),
+                ),
+            );
+            for &rule in ValidationRule::ALL {
+                let active = s.validation_rule == rule && s.validation_col == s.active.col;
+                m = m.child(
+                    menu_item(format!("val-{}", rule.label()), rule.label(), active)
+                        .on_press(move |s: &mut AppState| s.set_validation_rule(rule)),
+                );
+            }
+            m
+        }
         PopoverKind::None => el(),
     };
 
@@ -1068,13 +2399,72 @@ fn popover_overlay(s: &AppState) -> El {
             );
     }
 
-    let right_offset = match s.popover {
-        PopoverKind::FormatMenu => 290.0,
-        PopoverKind::TextColor => 212.0,
-        PopoverKind::FillColor => 182.0,
-        PopoverKind::FunctionsMenu => 48.0,
-        PopoverKind::MoreMenu => 16.0,
-        PopoverKind::SyncMenu | PopoverKind::None => 0.0,
+    if s.popover == PopoverKind::RibbonModeStatusMenu {
+        return el()
+            .key("popover-backdrop")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .on_press(|s: &mut AppState| s.popover = PopoverKind::None)
+            .child(
+                col()
+                    .w_full()
+                    .h_full()
+                    .justify_end()
+                    .items_end()
+                    .pb(STATUS_BAR_H + 6.0)
+                    .pr(140.0)
+                    .child(menu)
+            );
+    }
+
+    if s.popover == PopoverKind::RibbonModeMenu {
+        return el()
+            .key("popover-backdrop")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .on_press(|s: &mut AppState| s.popover = PopoverKind::None)
+            .child(
+                col()
+                    .w_full()
+                    .h_full()
+                    .justify_start()
+                    .items_end()
+                    .pt(QAT_H + 2.0)
+                    .pr(10.0)
+                    .child(menu)
+            );
+    }
+
+    let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+    let (top_off, left_off) = match s.ribbon_mode {
+        RibbonMode::Full => {
+            let base_y = QAT_H + TAB_BAR_H + RIBBON_FULL_H - 4.0;
+            let x = match s.popover {
+                PopoverKind::FormatMenu => sb_off + 148.0,
+                PopoverKind::TextColor => sb_off + 148.0,
+                PopoverKind::FillColor => sb_off + 178.0,
+                PopoverKind::FunctionsMenu => sb_off + 640.0,
+                PopoverKind::ValidationMenu => sb_off + 475.0,
+                PopoverKind::MoreMenu => sb_off + 690.0,
+                _ => sb_off + 160.0,
+            };
+            (base_y, x)
+        }
+        RibbonMode::Icons => {
+            let base_y = QAT_H + RIBBON_ICONS_H - 2.0;
+            let x = match s.popover {
+                PopoverKind::TextColor => sb_off + 150.0,
+                PopoverKind::FillColor => sb_off + 180.0,
+                PopoverKind::FormatMenu => sb_off + 210.0,
+                PopoverKind::FunctionsMenu => sb_off + 470.0,
+                PopoverKind::MoreMenu => sb_off + 540.0,
+                _ => sb_off + 180.0,
+            };
+            (base_y, x)
+        }
+        RibbonMode::Hidden => (QAT_H, sb_off + 12.0),
     };
 
     el()
@@ -1086,11 +2476,40 @@ fn popover_overlay(s: &AppState) -> El {
         .child(
             row()
                 .w_full()
-                .justify_end()
-                .pt(TOP_BAR_H - 4.0)
-                .pr(right_offset)
+                .justify_start()
+                .pt(top_off)
+                .pl(left_off)
                 .child(menu)
         )
+}
+
+fn ribbon_mode_menu_item(key: &'static str, ic: &'static rune::Icon, label: &'static str, active: bool) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .h(28.0)
+        .px(10.0)
+        .items_center()
+        .justify_between()
+        .radius(6.0)
+        .fill(if active { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(if active { c_accent_pill() } else { c_hover() })
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(icon(ic, 14.0).color(if active { c_accent_text() } else { c_toolbar_icon() }))
+                .child(
+                    text(label)
+                        .font(ui_style(12.2, if active { 600.0 } else { 450.0 }, false, false))
+                        .color(if active { c_accent_text() } else { c_text_primary() })
+                )
+        )
+        .child(if active {
+            el().size(6.0, 6.0).radius(3.0).fill(c_accent())
+        } else {
+            el().size(6.0, 6.0)
+        })
 }
 
 fn menu_card(key: &'static str, width: f32) -> El {
@@ -2182,4 +3601,699 @@ fn templates_modal(s: &AppState) -> El {
         .fill(Color::srgba_u8(0, 0, 0, 0x38))
         .on_press(|s: &mut AppState| s.close_templates_modal())
         .child(card)
+}
+
+fn customize_modal(s: &AppState) -> El {
+    let draft = s.customize_draft.as_ref().unwrap_or(&s.ribbon_config);
+    let is_ribbon = s.customize_pane == CustomizePane::Ribbon;
+
+    // Header bar matching the macOS "Ribbon and Toolbar" preferences window
+    let header = row()
+        .key("cust-header")
+        .w_full()
+        .h(42.0)
+        .px(14.0)
+        .items_center()
+        .justify_between()
+        .fill(Color::srgb(0xECEEEB))
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(icon(&icons::RIBBON_MODE, 15.0).color(c_accent()))
+                .child(
+                    text("Ribbon and Toolbar")
+                        .font(ui_style(13.2, 650.0, false, false))
+                        .color(c_text_primary())
+                )
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(
+                    row()
+                        .key("cust-search-box")
+                        .w(180.0)
+                        .h(25.0)
+                        .px(8.0)
+                        .gap(5.0)
+                        .items_center()
+                        .radius(6.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .child(icon(&icons::SEARCH, 12.0).color(c_text_muted()))
+                        .child(
+                            text_input(&s.customize_search, ui_style(11.6, 400.0, false, false))
+                                .key("cust-search-input")
+                                .single_line()
+                                .grow(1.0)
+                                .color(c_text_primary())
+                                .placeholder("Search", c_text_muted())
+                                .label("Search commands")
+                                .on_edit(|s: &mut AppState| &mut s.customize_search)
+                        )
+                )
+                .child(
+                    el()
+                        .key("cust-close")
+                        .size(24.0, 24.0)
+                        .center()
+                        .radius(5.0)
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.close_customize_modal())
+                        .child(icon(&icons::CLOSE, 13.0).color(c_text_secondary()))
+                )
+        );
+
+    // Centered segmented control: Ribbon | Quick Access Toolbar
+    let seg = row()
+        .key("cust-segmented")
+        .h(26.0)
+        .radius(6.0)
+        .fill(c_canvas_bg())
+        .border(1.0, c_ribbon_divider())
+        .child(
+            el()
+                .key("cust-seg-ribbon")
+                .h_full()
+                .px(14.0)
+                .center()
+                .radius(5.0)
+                .fill(if is_ribbon { c_accent() } else { Color::TRANSPARENT })
+                .hover(if is_ribbon { c_accent() } else { c_hover() })
+                .on_press(|s: &mut AppState| {
+                    s.customize_pane = CustomizePane::Ribbon;
+                    s.customize_show_more_menu = false;
+                    s.customize_target = Some(CustomizeTarget::Tab(
+                        1.min(s.customize_draft.as_ref().map(|d| d.tabs.len().saturating_sub(1)).unwrap_or(0)),
+                    ));
+                })
+                .child(
+                    text("Ribbon")
+                        .font(ui_style(11.8, if is_ribbon { 600.0 } else { 500.0 }, false, false))
+                        .color(if is_ribbon { c_canvas_bg() } else { c_text_primary() })
+                )
+        )
+        .child(
+            el()
+                .key("cust-seg-qat")
+                .h_full()
+                .px(14.0)
+                .center()
+                .radius(5.0)
+                .fill(if !is_ribbon { c_accent() } else { Color::TRANSPARENT })
+                .hover(if !is_ribbon { c_accent() } else { c_hover() })
+                .on_press(|s: &mut AppState| {
+                    s.customize_pane = CustomizePane::QuickAccess;
+                    s.customize_show_more_menu = false;
+                    let has_qat = s
+                        .customize_draft
+                        .as_ref()
+                        .is_some_and(|d| !d.qat.is_empty());
+                    s.customize_target = has_qat.then_some(CustomizeTarget::QatItem(0));
+                })
+                .child(
+                    text("Quick Access Toolbar")
+                        .font(ui_style(11.8, if !is_ribbon { 600.0 } else { 500.0 }, false, false))
+                        .color(if !is_ribbon { c_canvas_bg() } else { c_text_primary() })
+                )
+        );
+
+    // Left pane: Choose commands from
+    let query = s.customize_search.text.clone();
+    let mut cmd_list = col().key("cust-cmd-list").w_full().py(2.0);
+    let mut matched = 0usize;
+    for &cmd in CommandId::ALL {
+        if !cmd.matches_filter(s.customize_category, &query) {
+            continue;
+        }
+        matched += 1;
+        let selected = s.customize_selected_cmd == Some(cmd);
+        cmd_list = cmd_list.child(
+            row()
+                .key(format!("cust-cmd-{}", cmd.label()))
+                .w_full()
+                .h(25.0)
+                .px(8.0)
+                .gap(8.0)
+                .items_center()
+                .fill(if selected { c_accent() } else { Color::TRANSPARENT })
+                .hover(if selected { c_accent() } else { c_ribbon_hover() })
+                .on_press(move |s: &mut AppState| s.customize_selected_cmd = Some(cmd))
+                .on_double_press(move |s: &mut AppState, _tx: &mut rune::Tx| {
+                    s.customize_selected_cmd = Some(cmd);
+                    s.customize_add_selected();
+                })
+                .child(icon(cmd.icon(), 13.5).color(if selected { c_canvas_bg() } else { c_toolbar_icon() }))
+                .child(
+                    text(cmd.label())
+                        .font(ui_style(11.6, if selected { 550.0 } else { 450.0 }, false, false))
+                        .color(if selected { c_canvas_bg() } else { c_text_primary() })
+                        .truncate()
+                )
+        );
+    }
+    if matched == 0 {
+        cmd_list = cmd_list.child(
+            el()
+                .w_full()
+                .py(24.0)
+                .center()
+                .child(
+                    text("No matching commands")
+                        .font(ui_style(11.5, 400.0, false, false))
+                        .color(c_text_muted())
+                )
+        );
+    }
+
+    let left_pane = col()
+        .key("cust-left-pane")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .gap(6.0)
+        .child(
+            text("Choose commands from:")
+                .font(ui_style(11.4, 500.0, false, false))
+                .color(c_text_primary())
+        )
+        .child(
+            row()
+                .key("cust-cat-dropdown")
+                .w_full()
+                .h(26.0)
+                .px(9.0)
+                .items_center()
+                .justify_between()
+                .radius(5.0)
+                .fill(c_canvas_bg())
+                .border(1.0, c_ribbon_divider())
+                .hover(c_ribbon_hover())
+                .on_press(|s: &mut AppState| {
+                    s.customize_show_cat_menu = !s.customize_show_cat_menu;
+                    s.customize_show_more_menu = false;
+                })
+                .child(
+                    text(s.customize_category.label())
+                        .font(ui_style(11.6, 500.0, false, false))
+                        .color(c_text_primary())
+                )
+                .child(
+                    el()
+                        .size(18.0, 18.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_accent())
+                        .child(icon(&icons::CHEVRON_DOWN, 11.0).color(c_canvas_bg()))
+                )
+        )
+        .child(
+            el()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .radius(4.0)
+                .fill(c_canvas_bg())
+                .border(1.0, c_ribbon_divider())
+                .child(cmd_list.scroll(ScrollSpec::default()).w_full().h_full())
+        );
+
+    // Center transfer column (> and <)
+    let can_add = s.customize_selected_cmd.is_some();
+    let can_remove = s.customize_target.is_some();
+    let center_buttons = col()
+        .key("cust-transfer")
+        .w(48.0)
+        .gap(8.0)
+        .items_center()
+        .justify_center()
+        .child(
+            el()
+                .key("cust-btn-add")
+                .w(38.0)
+                .h(26.0)
+                .center()
+                .radius(5.0)
+                .fill(if can_add { c_canvas_bg() } else { Color::srgb(0xECEEEB) })
+                .border(1.0, c_ribbon_divider())
+                .hover(if can_add { c_accent_pill() } else { Color::srgb(0xECEEEB) })
+                .label("Add command")
+                .on_press(|s: &mut AppState| s.customize_add_selected())
+                .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(if can_add { c_text_primary() } else { c_text_muted() }))
+        )
+        .child(
+            el()
+                .key("cust-btn-remove")
+                .w(38.0)
+                .h(26.0)
+                .center()
+                .radius(5.0)
+                .fill(if can_remove { c_canvas_bg() } else { Color::srgb(0xECEEEB) })
+                .border(1.0, c_ribbon_divider())
+                .hover(if can_remove { Color::srgb(0xFBE4E4) } else { Color::srgb(0xECEEEB) })
+                .label("Remove selected")
+                .on_press(|s: &mut AppState| s.customize_remove_selected())
+                .child(icon(&icons::CHEVRON_LEFT, 14.0).color(if can_remove { c_text_primary() } else { c_text_muted() }))
+        );
+
+    // Right pane: Ribbon tree or Quick Access Toolbar list
+    let mut right_list = col().key("cust-right-list").w_full().py(2.0);
+    if is_ribbon {
+        right_list = right_list.child(
+            row()
+                .w_full()
+                .h(22.0)
+                .px(8.0)
+                .items_center()
+                .fill(Color::srgb(0xF0F1EF))
+                .border_sides([0.0, 0.0, 1.0, 0.0], c_border())
+                .child(
+                    text("Main Tabs")
+                        .font(ui_style(10.8, 650.0, false, false))
+                        .color(c_text_secondary())
+                )
+        );
+        for (ti, tab) in draft.tabs.iter().enumerate() {
+            let expanded = s.customize_expanded_tabs.contains(&tab.id);
+            let selected = s.customize_target == Some(CustomizeTarget::Tab(ti));
+            let tid = tab.id.clone();
+            right_list = right_list.child(
+                row()
+                    .key(format!("cust-tab-{ti}"))
+                    .w_full()
+                    .h(24.0)
+                    .px(6.0)
+                    .gap(5.0)
+                    .items_center()
+                    .fill(if selected { c_accent_pill() } else { Color::TRANSPARENT })
+                    .hover(if selected { c_accent_pill() } else { c_ribbon_hover() })
+                    .on_press(move |s: &mut AppState| s.customize_target = Some(CustomizeTarget::Tab(ti)))
+                    .child(
+                        el()
+                            .size(16.0, 16.0)
+                            .center()
+                            .radius(3.0)
+                            .hover(c_hover())
+                            .on_press(move |s: &mut AppState| s.customize_toggle_expand_tab(tid.clone()))
+                            .child(
+                                icon(
+                                    if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT },
+                                    10.5,
+                                )
+                                .color(c_text_muted())
+                            )
+                    )
+                    .child(
+                        customize_checkbox(tab.visible)
+                            .on_press(move |s: &mut AppState| s.customize_toggle_tab_visible(ti))
+                    )
+                    .child(
+                        text(tab.label.clone())
+                            .font(ui_style(11.6, if tab.visible { 600.0 } else { 450.0 }, false, false))
+                            .color(if tab.visible { c_text_primary() } else { c_text_muted() })
+                            .truncate()
+                    )
+            );
+            if expanded {
+                for (gi, grp) in tab.groups.iter().enumerate() {
+                    let g_expanded = s.customize_expanded_groups.contains(&grp.id);
+                    let g_selected = s.customize_target == Some(CustomizeTarget::Group(ti, gi));
+                    let gid = grp.id.clone();
+                    right_list = right_list.child(
+                        row()
+                            .key(format!("cust-grp-{ti}-{gi}"))
+                            .w_full()
+                            .h(22.0)
+                            .pl(24.0)
+                            .pr(8.0)
+                            .gap(5.0)
+                            .items_center()
+                            .fill(if g_selected { c_accent_pill() } else { Color::TRANSPARENT })
+                            .hover(if g_selected { c_accent_pill() } else { c_ribbon_hover() })
+                            .on_press(move |s: &mut AppState| s.customize_target = Some(CustomizeTarget::Group(ti, gi)))
+                            .child(
+                                el()
+                                    .size(14.0, 14.0)
+                                    .center()
+                                    .radius(3.0)
+                                    .hover(c_hover())
+                                    .on_press(move |s: &mut AppState| s.customize_toggle_expand_group(gid.clone()))
+                                    .child(
+                                        icon(
+                                            if g_expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT },
+                                            9.5,
+                                        )
+                                        .color(c_text_muted())
+                                    )
+                            )
+                            .child(
+                                customize_checkbox(grp.visible)
+                                    .on_press(move |s: &mut AppState| s.customize_toggle_group_visible(ti, gi))
+                            )
+                            .child(
+                                text(grp.label.clone())
+                                    .font(ui_style(11.2, 500.0, false, false))
+                                    .color(if grp.visible { c_text_primary() } else { c_text_muted() })
+                                    .truncate()
+                            )
+                    );
+                    if g_expanded {
+                        for (ci, &cmd) in grp.commands.iter().enumerate() {
+                            let c_selected = s.customize_target == Some(CustomizeTarget::GroupCmd(ti, gi, ci));
+                            right_list = right_list.child(
+                                row()
+                                    .key(format!("cust-gcmd-{ti}-{gi}-{ci}"))
+                                    .w_full()
+                                    .h(21.0)
+                                    .pl(46.0)
+                                    .pr(8.0)
+                                    .gap(6.0)
+                                    .items_center()
+                                    .fill(if c_selected { c_accent() } else { Color::TRANSPARENT })
+                                    .hover(if c_selected { c_accent() } else { c_ribbon_hover() })
+                                    .on_press(move |s: &mut AppState| s.customize_target = Some(CustomizeTarget::GroupCmd(ti, gi, ci)))
+                                    .child(icon(cmd.icon(), 11.5).color(if c_selected { c_canvas_bg() } else { c_toolbar_icon() }))
+                                    .child(
+                                        text(cmd.label())
+                                            .font(ui_style(10.8, 450.0, false, false))
+                                            .color(if c_selected { c_canvas_bg() } else { c_text_secondary() })
+                                            .truncate()
+                                    )
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        right_list = right_list.child(
+            row()
+                .w_full()
+                .h(22.0)
+                .px(8.0)
+                .items_center()
+                .fill(Color::srgb(0xF0F1EF))
+                .border_sides([0.0, 0.0, 1.0, 0.0], c_border())
+                .child(
+                    text("Toolbar Buttons (Left to Right)")
+                        .font(ui_style(10.8, 650.0, false, false))
+                        .color(c_text_secondary())
+                )
+        );
+        for (i, &cmd) in draft.qat.iter().enumerate() {
+            let selected = s.customize_target == Some(CustomizeTarget::QatItem(i));
+            right_list = right_list.child(
+                row()
+                    .key(format!("cust-qat-{i}"))
+                    .w_full()
+                    .h(25.0)
+                    .px(10.0)
+                    .gap(8.0)
+                    .items_center()
+                    .fill(if selected { c_accent() } else { Color::TRANSPARENT })
+                    .hover(if selected { c_accent() } else { c_ribbon_hover() })
+                    .on_press(move |s: &mut AppState| s.customize_target = Some(CustomizeTarget::QatItem(i)))
+                    .child(icon(cmd.icon(), 13.5).color(if selected { c_canvas_bg() } else { c_toolbar_icon() }))
+                    .child(
+                        text(cmd.label())
+                            .font(ui_style(11.6, if selected { 550.0 } else { 450.0 }, false, false))
+                            .color(if selected { c_canvas_bg() } else { c_text_primary() })
+                            .truncate()
+                    )
+            );
+        }
+    }
+
+    let mini_toolbar = row()
+        .key("cust-right-toolbar")
+        .w_full()
+        .h(24.0)
+        .items_center()
+        .fill(Color::srgb(0xF0F1EF))
+        .border_sides([1.0, 0.0, 0.0, 0.0], c_ribbon_divider())
+        .child(if is_ribbon {
+            row()
+                .h_full()
+                .items_center()
+                .child(
+                    cust_mini_btn("cust-add-grp", &icons::PLUS, "New group")
+                        .on_press(|s: &mut AppState| s.customize_add_group())
+                )
+                .child(
+                    cust_mini_btn("cust-del-item", &icons::MINUS, "Remove / Hide")
+                        .on_press(|s: &mut AppState| s.customize_remove_selected())
+                )
+                .child(
+                    cust_mini_btn("cust-more", &icons::MORE_CIRCLE, "More options")
+                        .on_press(|s: &mut AppState| {
+                            s.customize_show_more_menu = !s.customize_show_more_menu;
+                            s.customize_show_cat_menu = false;
+                        })
+                )
+        } else {
+            row()
+                .h_full()
+                .items_center()
+                .child(
+                    cust_mini_btn("cust-qat-add", &icons::PLUS, "Add selected")
+                        .on_press(|s: &mut AppState| s.customize_add_selected())
+                )
+                .child(
+                    cust_mini_btn("cust-qat-rem", &icons::MINUS, "Remove selected")
+                        .on_press(|s: &mut AppState| s.customize_remove_selected())
+                )
+        })
+        .child(el().grow(1.0).h(1.0))
+        .child(
+            cust_mini_btn("cust-move-up", &icons::ARROW_UP, "Move up")
+                .on_press(|s: &mut AppState| s.customize_move_selected(-1))
+        )
+        .child(
+            cust_mini_btn("cust-move-down", &icons::ARROW_DOWN, "Move down")
+                .on_press(|s: &mut AppState| s.customize_move_selected(1))
+        );
+
+    let right_pane = col()
+        .key("cust-right-pane")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .gap(6.0)
+        .child(
+            text(if is_ribbon { "Customize the Ribbon:" } else { "Customize Quick Access Toolbar:" })
+                .font(ui_style(11.4, 500.0, false, false))
+                .color(c_text_primary())
+        )
+        .child(
+            row()
+                .w_full()
+                .h(26.0)
+                .px(9.0)
+                .items_center()
+                .justify_between()
+                .radius(5.0)
+                .fill(c_canvas_bg())
+                .border(1.0, c_ribbon_divider())
+                .child(
+                    text(if is_ribbon { "Main Tabs" } else { "For all sheets" })
+                        .font(ui_style(11.6, 500.0, false, false))
+                        .color(c_text_primary())
+                )
+                .child(
+                    text(if is_ribbon {
+                        format!("{} tabs", draft.tabs.len())
+                    } else {
+                        format!("{} items", draft.qat.len())
+                    })
+                    .font(ui_style(10.6, 450.0, false, true))
+                    .color(c_text_muted())
+                )
+        )
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .radius(4.0)
+                .fill(c_canvas_bg())
+                .border(1.0, c_ribbon_divider())
+                .child(right_list.scroll(ScrollSpec::default()).w_full().grow(1.0).min_h(0.0))
+                .child(mini_toolbar)
+        )
+        .child(
+            text("Use ▲ ▼ to reorder, or > < to add and remove")
+                .font(ui_style(10.2, 400.0, false, false))
+                .color(c_text_muted())
+        );
+
+    let footer = row()
+        .key("cust-footer")
+        .w_full()
+        .h(46.0)
+        .px(18.0)
+        .items_center()
+        .justify_between()
+        .fill(Color::srgb(0xECEEEB))
+        .border_sides([1.0, 0.0, 0.0, 0.0], c_ribbon_divider())
+        .child(
+            el()
+                .key("cust-btn-reset")
+                .h(26.0)
+                .px(12.0)
+                .center()
+                .radius(6.0)
+                .fill(c_canvas_bg())
+                .border(1.0, c_ribbon_divider())
+                .hover(c_hover())
+                .on_press(|s: &mut AppState| s.reset_customize_defaults())
+                .child(
+                    text("Reset Defaults")
+                        .font(ui_style(11.6, 500.0, false, false))
+                        .color(c_text_secondary())
+                )
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(
+                    el()
+                        .key("cust-btn-revert")
+                        .h(26.0)
+                        .px(14.0)
+                        .center()
+                        .radius(6.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.revert_customize())
+                        .child(
+                            text("Revert")
+                                .font(ui_style(11.8, 500.0, false, false))
+                                .color(c_text_primary())
+                        )
+                )
+                .child(
+                    el()
+                        .key("cust-btn-apply")
+                        .h(26.0)
+                        .px(16.0)
+                        .center()
+                        .radius(6.0)
+                        .fill(c_accent())
+                        .hover(c_accent_dark())
+                        .on_press(|s: &mut AppState| s.apply_customize())
+                        .child(
+                            text("Apply")
+                                .font(ui_style(11.8, 600.0, false, false))
+                                .color(c_canvas_bg())
+                        )
+                )
+        );
+
+    let mut card = col()
+        .key("customize-modal")
+        .w(716.0)
+        .h(504.0)
+        .radius(12.0)
+        .fill(Color::srgb(0xF3F4F2))
+        .border(1.0, c_popover_border())
+        .on_press(|_s: &mut AppState| {})
+        .child(header)
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .px(22.0)
+                .pt(12.0)
+                .pb(10.0)
+                .gap(12.0)
+                .items_center()
+                .child(seg)
+                .child(
+                    row()
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .gap(4.0)
+                        .items_center()
+                        .child(left_pane)
+                        .child(center_buttons)
+                        .child(right_pane)
+                )
+        )
+        .child(footer);
+
+    // Inline dropdown menu for "Choose commands from:"
+    if s.customize_show_cat_menu {
+        let mut cm = menu_card("cust-cat-menu", 210.0);
+        for &cat in CommandCategory::ALL {
+            let active = cat == s.customize_category;
+            cm = cm.child(
+                menu_item(format!("cust-cat-{}", cat.label()), cat.label(), active).on_press(move |s: &mut AppState| {
+                    s.customize_category = cat;
+                    s.customize_show_cat_menu = false;
+                }),
+            );
+        }
+        card = card.child(
+            el()
+                .absolute(22.0, 140.0)
+                .child(cm),
+        );
+    }
+
+    // Inline popover menu for "···" button (New Tab / New Group / Reset Defaults)
+    if s.customize_show_more_menu {
+        let mm = menu_card("cust-more-menu", 168.0)
+            .child(menu_item("cust-mm-tab", "New Custom Tab", false).on_press(|s: &mut AppState| s.customize_add_tab()))
+            .child(menu_item("cust-mm-grp", "New Custom Group", false).on_press(|s: &mut AppState| s.customize_add_group()))
+            .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+            .child(menu_item("cust-mm-reset", "Reset All Defaults", false).on_press(|s: &mut AppState| s.reset_customize_defaults()));
+        card = card.child(
+            el()
+                .absolute(400.0, 326.0)
+                .child(mm),
+        );
+    }
+
+    el()
+        .key("customize-backdrop")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0)
+        .center()
+        .fill(Color::srgba_u8(0, 0, 0, 0x38))
+        .on_press(|s: &mut AppState| s.close_customize_modal())
+        .child(card)
+}
+
+fn customize_checkbox(checked: bool) -> El {
+    el()
+        .size(14.0, 14.0)
+        .center()
+        .radius(3.5)
+        .fill(if checked { c_accent() } else { c_canvas_bg() })
+        .border(1.0, if checked { c_accent() } else { c_ribbon_divider() })
+        .child(if checked {
+            icon(&icons::CHECK, 10.0).color(c_canvas_bg())
+        } else {
+            el().size(1.0, 1.0)
+        })
+}
+
+fn cust_mini_btn(key: &'static str, ic: &'static rune::Icon, label: &'static str) -> El {
+    el()
+        .key(key)
+        .w(24.0)
+        .h(22.0)
+        .center()
+        .hover(c_ribbon_hover())
+        .border_sides([0.0, 1.0, 0.0, 0.0], c_ribbon_divider())
+        .label(label)
+        .child(icon(ic, 11.5).color(c_text_secondary()))
 }

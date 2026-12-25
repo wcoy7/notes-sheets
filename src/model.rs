@@ -225,6 +225,36 @@ pub struct Sheet {
     pub values: HashMap<CellPos, Value>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ValidationRule {
+    #[default]
+    None,
+    NumberOnly,
+    PositiveNumber,
+    Percent0to100,
+    NonEmpty,
+}
+
+impl ValidationRule {
+    pub const ALL: &'static [ValidationRule] = &[
+        ValidationRule::None,
+        ValidationRule::NumberOnly,
+        ValidationRule::PositiveNumber,
+        ValidationRule::Percent0to100,
+        ValidationRule::NonEmpty,
+    ];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            ValidationRule::None => "No Validation",
+            ValidationRule::NumberOnly => "Numbers Only",
+            ValidationRule::PositiveNumber => "Positive (> 0)",
+            ValidationRule::Percent0to100 => "Range (0 to 100)",
+            ValidationRule::NonEmpty => "Required (Non-Empty)",
+        }
+    }
+}
+
 impl Sheet {
     pub fn new(id: u64, title: impl Into<String>, time_label: impl Into<String>) -> Self {
         let col_count = 12;
@@ -417,6 +447,29 @@ impl Sheet {
         self.recalc();
     }
 
+    pub fn delete_col(&mut self, at: usize) {
+        if self.col_count <= 1 {
+            return;
+        }
+        self.col_count -= 1;
+        if at < self.col_widths.len() {
+            self.col_widths.remove(at);
+        }
+        let mut next = BTreeMap::new();
+        for (pos, mut cell) in std::mem::take(&mut self.cells) {
+            if pos.col == at {
+                continue;
+            }
+            let new_col = if pos.col > at { pos.col - 1 } else { pos.col };
+            if cell.raw.starts_with('=') && pos.col > at {
+                cell.raw = shift_formula_refs(&cell.raw, -1, 0);
+            }
+            next.insert(CellPos::new(new_col, pos.row), cell);
+        }
+        self.cells = next;
+        self.recalc();
+    }
+
     #[allow(dead_code)]
     pub fn clear_cell(&mut self, pos: CellPos) {
         if let Some(c) = self.cells.get_mut(&pos) {
@@ -429,6 +482,256 @@ impl Sheet {
         if let Some(c) = self.cells.get_mut(&pos) {
             c.style = CellStyle::default();
         }
+    }
+
+    /// Returns the last row index (>= 1) containing any non-empty cell.
+    pub fn last_data_row(&self) -> usize {
+        self.cells
+            .iter()
+            .filter(|(p, c)| p.row >= 1 && !c.raw.trim().is_empty())
+            .map(|(p, _)| p.row)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Sorts data rows (1..=last_data_row) by `col`, keeping header row 0 pinned.
+    pub fn sort_by_column(&mut self, col: usize, ascending: bool) {
+        let last = self.last_data_row();
+        if last <= 1 {
+            return;
+        }
+        // Snapshot rows 1..=last along with their sort keys (numeric if possible, else case-insensitive text)
+        let mut rows: Vec<(Option<f64>, String, Vec<(usize, Cell)>)> = Vec::with_capacity(last);
+        for r in 1..=last {
+            let pos = CellPos::new(col, r);
+            let val = self.get_value(pos);
+            let num = val.to_number().ok();
+            let txt = self.display_text(pos).to_lowercase();
+            let row_cells: Vec<(usize, Cell)> = self
+                .cells
+                .iter()
+                .filter(|(p, _)| p.row == r)
+                .map(|(p, c)| (p.col, c.clone()))
+                .collect();
+            rows.push((num, txt, row_cells));
+        }
+
+        // Partition empty rows to always stay at the bottom
+        rows.sort_by(|a, b| {
+            let a_empty = a.0.is_none() && a.1.trim().is_empty();
+            let b_empty = b.0.is_none() && b.1.trim().is_empty();
+            if a_empty != b_empty {
+                return a_empty.cmp(&b_empty);
+            }
+            let ord = match (a.0, b.0) {
+                (Some(na), Some(nb)) => na.partial_cmp(&nb).unwrap_or(std::cmp::Ordering::Equal),
+                _ => a.1.cmp(&b.1),
+            };
+            if ascending { ord } else { ord.reverse() }
+        });
+
+        self.cells.retain(|p, _| p.row == 0 || p.row > last);
+        for (i, (_, _, row_cells)) in rows.into_iter().enumerate() {
+            let target_row = i + 1;
+            for (c, cell) in row_cells {
+                self.cells.insert(CellPos::new(c, target_row), cell);
+            }
+        }
+        self.recalc();
+    }
+
+    /// Removes duplicate data rows (keeping header row 0 and first occurrence), returning count removed.
+    pub fn remove_duplicate_rows(&mut self, key_cols: &[usize]) -> usize {
+        let last = self.last_data_row();
+        if last <= 1 {
+            return 0;
+        }
+        let mut seen: HashSet<Vec<String>> = HashSet::new();
+        let mut kept: Vec<Vec<(usize, Cell)>> = Vec::new();
+        let mut removed = 0usize;
+        for r in 1..=last {
+            let row_cells: Vec<(usize, Cell)> = self
+                .cells
+                .iter()
+                .filter(|(p, _)| p.row == r && !p.row.eq(&0))
+                .map(|(p, c)| (p.col, c.clone()))
+                .collect();
+            if row_cells.iter().all(|(_, c)| c.raw.trim().is_empty()) {
+                continue;
+            }
+            let key: Vec<String> = key_cols
+                .iter()
+                .map(|&c| self.display_text(CellPos::new(c, r)).trim().to_lowercase())
+                .collect();
+            if seen.insert(key) {
+                kept.push(row_cells);
+            } else {
+                removed += 1;
+            }
+        }
+        self.cells.retain(|p, _| p.row == 0 || p.row > last);
+        for (i, row_cells) in kept.into_iter().enumerate() {
+            let target_row = i + 1;
+            for (c, cell) in row_cells {
+                self.cells.insert(CellPos::new(c, target_row), cell);
+            }
+        }
+        self.recalc();
+        removed
+    }
+
+    /// Splits text values in `col` across adjacent columns using the detected delimiter (`,`, `;`, `\t`, `|`).
+    /// Returns the number of rows split.
+    pub fn text_to_columns(&mut self, col: usize) -> usize {
+        let last = self.last_data_row();
+        if last == 0 {
+            return 0;
+        }
+        let candidates = ['\t', ';', '|', ','];
+        let mut delim = None;
+        for d in candidates {
+            if (1..=last).any(|r| {
+                let raw = self.get_raw(CellPos::new(col, r));
+                !raw.starts_with('=') && raw.contains(d)
+            }) {
+                delim = Some(d);
+                break;
+            }
+        }
+        let Some(d) = delim else { return 0 };
+        let mut splits: Vec<(usize, Vec<String>)> = Vec::new();
+        let mut max_extra = 0usize;
+        for r in 1..=last {
+            let raw = self.get_raw(CellPos::new(col, r)).to_string();
+            if raw.starts_with('=') || !raw.contains(d) {
+                continue;
+            }
+            let parts: Vec<String> = raw.split(d).map(|s| s.trim().to_string()).collect();
+            if parts.len() > 1 {
+                max_extra = max_extra.max(parts.len() - 1);
+                splits.push((r, parts));
+            }
+        }
+        if splits.is_empty() {
+            return 0;
+        }
+        // Make room by inserting `max_extra` columns right after `col`
+        for _ in 0..max_extra {
+            self.insert_col(col + 1);
+        }
+        let count = splits.len();
+        for (r, parts) in splits {
+            let base_style = self.get_style(CellPos::new(col, r));
+            for (i, part) in parts.into_iter().enumerate() {
+                self.set_cell(col + i, r, part, if i == 0 { base_style } else { CellStyle::default() });
+            }
+        }
+        self.recalc();
+        count
+    }
+
+    /// Trims leading/trailing whitespace and collapses internal runs of spaces in `[a, b]`.
+    pub fn trim_range(&mut self, a: CellPos, b: CellPos) -> usize {
+        let mut changed = 0usize;
+        for r in a.row..=b.row {
+            for c in a.col..=b.col {
+                let pos = CellPos::new(c, r);
+                if let Some(cell) = self.cells.get_mut(&pos) {
+                    if !cell.raw.starts_with('=') && !cell.raw.is_empty() {
+                        let cleaned = cell.raw.split_whitespace().collect::<Vec<_>>().join(" ");
+                        if cleaned != cell.raw {
+                            cell.raw = cleaned;
+                            changed += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if changed > 0 {
+            self.recalc();
+        }
+        changed
+    }
+
+    /// Appends a live `=SUM(...)` subtotal row below the active data block for `col`.
+    pub fn add_subtotal_row(&mut self, col: usize) -> Option<usize> {
+        let last = self.last_data_row();
+        if last == 0 {
+            return None;
+        }
+        let target_row = last + 1;
+        if target_row >= self.row_count {
+            self.row_count = target_row + 10;
+        }
+        let col_letter = crate::formula::col_to_letters(col);
+        let fmt = self.get_style(CellPos::new(col, last)).format;
+        let label_col = if col > 0 { col - 1 } else { 0 };
+        if label_col != col && self.get_raw(CellPos::new(label_col, target_row)).is_empty() {
+            self.set_cell(
+                label_col,
+                target_row,
+                "Total",
+                CellStyle {
+                    bold: true,
+                    fill_color: Some(0xF1F3F1),
+                    text_color: Some(0x236B42),
+                    ..CellStyle::default()
+                },
+            );
+        }
+        self.set_cell(
+            col,
+            target_row,
+            format!("=SUM({col_letter}2:{col_letter}{})", last + 1),
+            CellStyle {
+                bold: true,
+                align: HAlign::Right,
+                format: if fmt == NumberFormat::Automatic { NumberFormat::Number } else { fmt },
+                fill_color: Some(0xF1F3F1),
+                text_color: Some(0x236B42),
+                ..CellStyle::default()
+            },
+        );
+        self.recalc();
+        Some(target_row)
+    }
+
+    pub fn row_matches_filter(&self, row: usize, col: usize, query: &str) -> bool {
+        if row == 0 {
+            return true;
+        }
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        if self.display_text(CellPos::new(col, row)).to_lowercase().contains(&q) {
+            return true;
+        }
+        false
+    }
+
+    pub fn invalid_cells_for_rule(&self, col: usize, rule: ValidationRule) -> HashSet<CellPos> {
+        let mut bad = HashSet::new();
+        if rule == ValidationRule::None {
+            return bad;
+        }
+        let last = self.last_data_row();
+        for r in 1..=last {
+            let pos = CellPos::new(col, r);
+            let raw = self.get_raw(pos).trim();
+            let val = self.get_value(pos);
+            let ok = match rule {
+                ValidationRule::None => true,
+                ValidationRule::NonEmpty => !raw.is_empty(),
+                ValidationRule::NumberOnly => raw.is_empty() || val.to_number().is_ok(),
+                ValidationRule::PositiveNumber => raw.is_empty() || val.to_number().is_ok_and(|n| n > 0.0),
+                ValidationRule::Percent0to100 => raw.is_empty() || val.to_number().is_ok_and(|n| (0.0..=100.0).contains(&n)),
+            };
+            if !ok {
+                bad.insert(pos);
+            }
+        }
+        bad
     }
 
     pub fn selection_stats(&self, anchor: CellPos, end: CellPos) -> SelectionStats {
@@ -528,6 +831,65 @@ impl Sheet {
         }
         out
     }
+}
+
+/// Pure-Rust RFC-4180 CSV parser (handles quoted fields, escaped quotes, CRLF/LF).
+pub fn parse_csv(input: &str) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    field.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(ch);
+            }
+        } else {
+            match ch {
+                '"' => in_quotes = true,
+                ',' => {
+                    row.push(field.trim().to_string());
+                    field.clear();
+                }
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    row.push(field.trim().to_string());
+                    field.clear();
+                    if row.iter().any(|s| !s.is_empty()) {
+                        rows.push(row);
+                    }
+                    row = Vec::new();
+                }
+                '\n' => {
+                    row.push(field.trim().to_string());
+                    field.clear();
+                    if row.iter().any(|s| !s.is_empty()) {
+                        rows.push(row);
+                    }
+                    row = Vec::new();
+                }
+                _ => field.push(ch),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field.trim().to_string());
+        if row.iter().any(|s| !s.is_empty()) {
+            rows.push(row);
+        }
+    }
+    rows
 }
 
 #[derive(Clone, Debug, Default)]
@@ -859,5 +1221,77 @@ impl Workbook {
         wb.ensure_default_templates();
         wb.recalc_all();
         Some(wb)
+    }
+}
+
+#[cfg(test)]
+mod data_tests {
+    use super::*;
+
+    #[test]
+    fn sort_and_dedupe_preserve_header() {
+        let mut s = Sheet::new(1, "Expenses", "Now");
+        s.set_cell(0, 0, "Item", CellStyle::default());
+        s.set_cell(1, 0, "Cost", CellStyle::default());
+        s.set_cell(0, 1, "Coffee", CellStyle::default());
+        s.set_cell(1, 1, "5", CellStyle::default());
+        s.set_cell(0, 2, "Rent", CellStyle::default());
+        s.set_cell(1, 2, "1200", CellStyle::default());
+        s.set_cell(0, 3, "Coffee", CellStyle::default());
+        s.set_cell(1, 3, "5", CellStyle::default());
+        s.set_cell(0, 4, "Bagel", CellStyle::default());
+        s.set_cell(1, 4, "4", CellStyle::default());
+        s.recalc();
+
+        let removed = s.remove_duplicate_rows(&[0]);
+        assert_eq!(removed, 1);
+        assert_eq!(s.last_data_row(), 3);
+
+        s.sort_by_column(1, true);
+        assert_eq!(s.display_text(CellPos::new(0, 0)), "Item");
+        assert_eq!(s.display_text(CellPos::new(0, 1)), "Bagel");
+        assert_eq!(s.display_text(CellPos::new(0, 3)), "Rent");
+
+        s.sort_by_column(1, false);
+        assert_eq!(s.display_text(CellPos::new(0, 1)), "Rent");
+    }
+
+    #[test]
+    fn csv_and_text_to_columns() {
+        let rows = parse_csv("Name,Note\r\n\"Ada, L.\",\"Says \"\"Hi\"\"\"\nBob,42");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1], vec!["Ada, L.", "Says \"Hi\""]);
+
+        let mut s = Sheet::new(1, "Split", "Now");
+        s.set_cell(0, 0, "Full", CellStyle::default());
+        s.set_cell(0, 1, "Jane, Doe", CellStyle::default());
+        s.set_cell(0, 2, "John, Smith", CellStyle::default());
+        let split = s.text_to_columns(0);
+        assert_eq!(split, 2);
+        assert_eq!(s.display_text(CellPos::new(0, 1)), "Jane");
+        assert_eq!(s.display_text(CellPos::new(1, 1)), "Doe");
+    }
+
+    #[test]
+    fn trim_and_validation_and_subtotal() {
+        let mut s = Sheet::new(1, "Clean", "Now");
+        s.set_cell(0, 0, "Val", CellStyle::default());
+        s.set_cell(0, 1, "  hello   world  ", CellStyle::default());
+        s.set_cell(0, 2, "42", CellStyle::default());
+        s.set_cell(0, 3, "-5", CellStyle::default());
+        s.recalc();
+
+        let trimmed = s.trim_range(CellPos::new(0, 1), CellPos::new(0, 1));
+        assert_eq!(trimmed, 1);
+        assert_eq!(s.get_raw(CellPos::new(0, 1)), "hello world");
+
+        let bad = s.invalid_cells_for_rule(0, ValidationRule::PositiveNumber);
+        assert!(bad.contains(&CellPos::new(0, 1)));
+        assert!(bad.contains(&CellPos::new(0, 3)));
+        assert!(!bad.contains(&CellPos::new(0, 2)));
+
+        let sub_row = s.add_subtotal_row(0).unwrap();
+        assert_eq!(sub_row, 4);
+        assert!(s.get_raw(CellPos::new(0, 4)).starts_with("=SUM("));
     }
 }

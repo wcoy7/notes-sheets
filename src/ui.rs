@@ -1788,12 +1788,26 @@ fn status_bar(s: &AppState) -> El {
                 )
         );
     } else {
+        let mode_label = if s.formula_point_active {
+            "Point"
+        } else if s.editing_cell {
+            "Edit"
+        } else {
+            "Ready"
+        };
+        let mode_color = if s.formula_point_active {
+            c_ref_highlight()
+        } else if s.editing_cell {
+            c_accent_text()
+        } else {
+            c_text_muted()
+        };
         left = left
             .child(el().w(1.0).h(12.0).fill(c_ribbon_divider()))
             .child(
-                text(format!("Ready · {}", s.active.a1()))
-                    .font(ui_style(11.0, 400.0, false, true))
-                    .color(c_text_muted())
+                text(format!("{mode_label} · {}", s.active.a1()))
+                    .font(ui_style(11.0, if s.formula_point_active { 600.0 } else { 400.0 }, false, true))
+                    .color(mode_color)
             );
     }
 
@@ -2436,6 +2450,8 @@ fn render_grid_row(
 
         let bg = if is_invalid {
             Color::srgb(0xFEF3C7)
+        } else if in_ref && !is_active {
+            Color::srgba_u8(0x3B, 0x82, 0xF6, 0x1E)
         } else if let Some(hex) = style.fill_color {
             Color::srgb(hex)
         } else if in_sel && !is_active {

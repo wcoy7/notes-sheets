@@ -19,7 +19,63 @@ use state::{AppState, PopoverKind, RibbonMode, RibbonTab};
 use ribbon::CustomizePane;
 
 fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let shift = ev.mods.shift;
     if tx.text_focused() {
+        // Excel-style interactive formula point mode: intercept arrows, Esc, Tab, and
+        // finalize the active reference token when typing operators or delimiters.
+        if s.editing_cell {
+            match &ev.key {
+                Key::Escape => {
+                    s.cancel_formula_edit();
+                    return true;
+                }
+                Key::Tab => {
+                    s.commit_formula_edit();
+                    s.move_active(if shift { -1 } else { 1 }, 0, false);
+                    return true;
+                }
+                Key::Left if s.can_point_formula_ref() => {
+                    s.point_formula_step(-1, 0, shift);
+                    tx.focus("formula-input", false);
+                    return true;
+                }
+                Key::Right if s.can_point_formula_ref() => {
+                    s.point_formula_step(1, 0, shift);
+                    tx.focus("formula-input", false);
+                    return true;
+                }
+                Key::Up if s.can_point_formula_ref() => {
+                    s.point_formula_step(0, -1, shift);
+                    tx.focus("formula-input", false);
+                    return true;
+                }
+                Key::Down if s.can_point_formula_ref() => {
+                    s.point_formula_step(0, 1, shift);
+                    tx.focus("formula-input", false);
+                    return true;
+                }
+                Key::Backspace | Key::Delete => {
+                    s.clear_formula_point();
+                    return false;
+                }
+                Key::Text(t) => {
+                    if s.formula_point_active {
+                        let c = t.chars().next();
+                        if matches!(
+                            c,
+                            Some('+' | '-' | '*' | '/' | '^' | '&' | ',' | ';' | '(' | ')' | '<' | '>' | '=' | ':' | ' ')
+                        ) {
+                            s.clear_formula_point();
+                        } else if c.is_some_and(|ch| ch.is_ascii_alphabetic()) {
+                            // User started typing a function/text after a ref — let them edit freely
+                            s.clear_formula_point();
+                        }
+                    }
+                    return false;
+                }
+                _ => {}
+            }
+        }
         return false;
     }
 
@@ -36,14 +92,13 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Command(c) if *c == 'r' && ev.mods.shift => { s.cycle_ribbon_mode(); return true; }
             Key::Command(c) if *c == 's' => { s.save_now(); return true; }
             Key::Command(c) if *c == 'z' => {
-                if ev.mods.shift { s.redo(); } else { s.undo(); }
+                if shift { s.redo(); } else { s.undo(); }
                 return true;
             }
             _ => {}
         }
     }
 
-    let shift = ev.mods.shift;
     match &ev.key {
         Key::Escape => {
             if s.show_customize_modal {
@@ -73,6 +128,8 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Enter => {
+            s.formula_orig_raw = s.workbook.active().get_raw(s.active).to_string();
+            s.clear_formula_point();
             s.editing_cell = true;
             tx.focus("formula-input", false);
             true
@@ -90,6 +147,8 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 }
             }
             if !t.is_empty() && t.chars().all(|c| !c.is_control()) {
+                s.formula_orig_raw = s.workbook.active().get_raw(s.active).to_string();
+                s.clear_formula_point();
                 s.formula_edit = TextEdit::new(t.clone());
                 s.editing_cell = true;
                 tx.focus("formula-input", false);

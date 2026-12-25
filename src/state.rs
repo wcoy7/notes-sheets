@@ -259,6 +259,12 @@ pub struct AppState {
     pub date_picker_pos: Option<CellPos>,
     pub date_picker_year: i64,
     pub date_picker_month: i64,
+    // Interactive Excel-style formula point mode
+    pub formula_orig_raw: String,
+    pub formula_point_active: bool,
+    pub formula_point_origin: Option<CellPos>,
+    pub formula_point_end: Option<CellPos>,
+    pub formula_point_span: Option<(usize, usize)>,
 }
 
 impl Default for AppState {
@@ -336,6 +342,11 @@ impl Default for AppState {
             date_picker_pos: None,
             date_picker_year: 2026,
             date_picker_month: 12,
+            formula_orig_raw: String::new(),
+            formula_point_active: false,
+            formula_point_origin: None,
+            formula_point_end: None,
+            formula_point_span: None,
         }
     }
 }
@@ -415,6 +426,11 @@ impl AppState {
             date_picker_pos: None,
             date_picker_year: 2026,
             date_picker_month: 12,
+            formula_orig_raw: String::new(),
+            formula_point_active: false,
+            formula_point_origin: None,
+            formula_point_end: None,
+            formula_point_span: None,
         }
     }
 
@@ -1799,7 +1815,26 @@ impl AppState {
     }
 
     pub fn commit_formula_edit(&mut self) {
-        let new_raw = self.formula_edit.text.clone();
+        let mut new_raw = self.formula_edit.text.clone();
+        // Auto-close any unmatched opening parentheses when committing a formula
+        if new_raw.starts_with('=') {
+            let mut depth = 0isize;
+            let mut in_str = false;
+            for ch in new_raw.chars() {
+                if ch == '"' {
+                    in_str = !in_str;
+                } else if !in_str {
+                    if ch == '(' {
+                        depth += 1;
+                    } else if ch == ')' && depth > 0 {
+                        depth -= 1;
+                    }
+                }
+            }
+            for _ in 0..depth {
+                new_raw.push(')');
+            }
+        }
         let old_raw = self.workbook.active().get_raw(self.active).to_string();
         if new_raw != old_raw {
             self.push_undo();
@@ -1807,10 +1842,130 @@ impl AppState {
             self.workbook.active_mut().time_label = "Just now".into();
             self.persist();
         }
+        self.clear_formula_point();
         self.editing_cell = false;
     }
 
+    pub fn cancel_formula_edit(&mut self) {
+        let restore = if !self.formula_orig_raw.is_empty() || self.editing_cell {
+            self.formula_orig_raw.clone()
+        } else {
+            self.workbook.active().get_raw(self.active).to_string()
+        };
+        self.formula_edit = TextEdit::new(restore);
+        self.clear_formula_point();
+        self.editing_cell = false;
+    }
+
+    pub fn clear_formula_point(&mut self) {
+        self.formula_point_active = false;
+        self.formula_point_origin = None;
+        self.formula_point_end = None;
+        self.formula_point_span = None;
+    }
+
+    /// Returns true if the current formula text ends right after an operator/delimiter
+    /// where a cell reference can be inserted by arrowing or clicking.
+    pub fn formula_ends_expecting_ref(&self) -> bool {
+        if !self.editing_cell {
+            return false;
+        }
+        let t = self.formula_edit.text.trim_end();
+        if !t.starts_with('=') {
+            return false;
+        }
+        matches!(
+            t.chars().last(),
+            Some('=' | '+' | '-' | '*' | '/' | '^' | '&' | '(' | ',' | ';' | '<' | '>' | ':')
+        )
+    }
+
+    pub fn can_point_formula_ref(&self) -> bool {
+        self.editing_cell
+            && self.formula_edit.text.starts_with('=')
+            && (self.formula_point_active || self.formula_ends_expecting_ref())
+    }
+
+    /// Moves or extends the formula point-mode reference with arrow keys.
+    pub fn point_formula_step(&mut self, dcol: isize, drow: isize, extend: bool) {
+        let sheet = self.workbook.active();
+        let max_c = sheet.col_count.saturating_sub(1) as isize;
+        let max_r = sheet.row_count.saturating_sub(1) as isize;
+
+        let (origin, end, span_start) = if self.formula_point_active {
+            let orig = self.formula_point_origin.unwrap_or(self.active);
+            let cur_end = self.formula_point_end.unwrap_or(orig);
+            let start = self.formula_point_span.map(|(a, _)| a).unwrap_or(self.formula_edit.text.len());
+            if extend {
+                let nc = (cur_end.col as isize + dcol).clamp(0, max_c) as usize;
+                let nr = (cur_end.row as isize + drow).clamp(0, max_r) as usize;
+                (orig, CellPos::new(nc, nr), start)
+            } else {
+                let nc = (orig.col as isize + dcol).clamp(0, max_c) as usize;
+                let nr = (orig.row as isize + drow).clamp(0, max_r) as usize;
+                let p = CellPos::new(nc, nr);
+                (p, p, start)
+            }
+        } else {
+            let nc = (self.active.col as isize + dcol).clamp(0, max_c) as usize;
+            let nr = (self.active.row as isize + drow).clamp(0, max_r) as usize;
+            let p = CellPos::new(nc, nr);
+            (p, p, self.formula_edit.text.len())
+        };
+
+        self.apply_formula_point_ref(origin, end, span_start);
+    }
+
+    /// Clicks a cell on the grid while in formula point mode to insert/replace a ref token.
+    pub fn point_formula_to_cell(&mut self, pos: CellPos, extend: bool) {
+        let (origin, end, span_start) = if self.formula_point_active {
+            let orig = self.formula_point_origin.unwrap_or(pos);
+            let start = self.formula_point_span.map(|(a, _)| a).unwrap_or(self.formula_edit.text.len());
+            if extend {
+                (orig, pos, start)
+            } else {
+                (pos, pos, start)
+            }
+        } else {
+            (pos, pos, self.formula_edit.text.len())
+        };
+        self.apply_formula_point_ref(origin, end, span_start);
+    }
+
+    fn apply_formula_point_ref(&mut self, origin: CellPos, end: CellPos, span_start: usize) {
+        let ref_text = if origin == end {
+            origin.a1()
+        } else {
+            let a = CellPos::new(origin.col.min(end.col), origin.row.min(end.row));
+            let b = CellPos::new(origin.col.max(end.col), origin.row.max(end.row));
+            format!("{}:{}", a.a1(), b.a1())
+        };
+        let prev_end = self
+            .formula_point_span
+            .filter(|_| self.formula_point_active)
+            .map(|(_, e)| e)
+            .unwrap_or(span_start)
+            .min(self.formula_edit.text.len());
+        let start = span_start.min(prev_end);
+        let mut next = String::with_capacity(self.formula_edit.text.len() + ref_text.len());
+        next.push_str(&self.formula_edit.text[..start]);
+        next.push_str(&ref_text);
+        next.push_str(&self.formula_edit.text[prev_end..]);
+        let new_end = start + ref_text.len();
+
+        self.formula_edit = TextEdit::new(next);
+        self.formula_point_active = true;
+        self.formula_point_origin = Some(origin);
+        self.formula_point_end = Some(end);
+        self.formula_point_span = Some((start, new_end));
+    }
+
     pub fn select_cell(&mut self, pos: CellPos, extend_selection: bool) {
+        // Clicking a cell while building a formula inserts/updates its cell reference!
+        if self.can_point_formula_ref() && pos != self.active {
+            self.point_formula_to_cell(pos, extend_selection);
+            return;
+        }
         if self.editing_cell {
             self.commit_formula_edit();
         }
@@ -1831,6 +1986,8 @@ impl AppState {
 
     pub fn start_cell_edit(&mut self, pos: CellPos, tx: &mut Tx) {
         self.select_cell(pos, false);
+        self.formula_orig_raw = self.workbook.active().get_raw(self.active).to_string();
+        self.clear_formula_point();
         self.editing_cell = true;
         tx.focus("formula-input", false);
     }
@@ -2266,6 +2423,8 @@ impl AppState {
     }
 
     pub fn insert_function_snippet(&mut self, snippet: &str, tx: &mut Tx) {
+        self.formula_orig_raw = self.workbook.active().get_raw(self.active).to_string();
+        self.clear_formula_point();
         self.formula_edit = TextEdit::new(snippet);
         self.editing_cell = true;
         self.popover = PopoverKind::None;
@@ -2767,5 +2926,65 @@ fn read_os_clipboard() -> Option<String> {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         None
+    }
+}
+
+#[cfg(test)]
+mod point_mode_tests {
+    use super::*;
+
+    #[test]
+    fn interactive_point_mode_arrows_ranges_and_cancel() {
+        let mut s = AppState::with_samples();
+        s.switch_sheet(2);
+        s.active = CellPos::new(2, 1); // C2
+        s.sel_end = s.active;
+        s.workbook.active_mut().set_raw(CellPos::new(0, 1), "10".into());
+        s.workbook.active_mut().set_raw(CellPos::new(1, 1), "20".into());
+        s.workbook.active_mut().set_raw(CellPos::new(1, 2), "30".into());
+
+        // Start typing '='
+        s.formula_orig_raw = "99".into();
+        s.editing_cell = true;
+        s.formula_edit = TextEdit::new("=");
+        assert!(s.can_point_formula_ref());
+
+        // Arrow Left -> B2, Arrow Left again -> A2
+        s.point_formula_step(-1, 0, false);
+        assert_eq!(s.formula_edit.text, "=B2");
+        s.point_formula_step(-1, 0, false);
+        assert_eq!(s.formula_edit.text, "=A2");
+
+        // Operator '+' locks A2, next Arrow Left starts fresh from C2 -> B2
+        s.clear_formula_point();
+        s.formula_edit = TextEdit::new("=A2+");
+        s.point_formula_step(-1, 0, false);
+        assert_eq!(s.formula_edit.text, "=A2+B2");
+
+        // Commit evaluates =A2+B2 => 30
+        s.commit_formula_edit();
+        assert_eq!(s.workbook.active().get_raw(CellPos::new(2, 1)), "=A2+B2");
+        assert_eq!(s.workbook.active().get_value(CellPos::new(2, 1)).to_number().unwrap(), 30.0);
+
+        // Function range building with Shift+Arrow + auto-close paren on commit
+        s.active = CellPos::new(2, 3); // C4
+        s.editing_cell = true;
+        s.formula_edit = TextEdit::new("=SUM(");
+        s.point_formula_step(-1, -1, false); // B3
+        assert_eq!(s.formula_edit.text, "=SUM(B3");
+        s.point_formula_step(0, -1, true); // B2:B3
+        assert_eq!(s.formula_edit.text, "=SUM(B2:B3");
+        s.commit_formula_edit();
+        assert_eq!(s.workbook.active().get_raw(CellPos::new(2, 3)), "=SUM(B2:B3)");
+        assert_eq!(s.workbook.active().get_value(CellPos::new(2, 3)).to_number().unwrap(), 50.0);
+
+        // Escape restores original value
+        s.active = CellPos::new(2, 1);
+        s.formula_orig_raw = "=A2+B2".into();
+        s.editing_cell = true;
+        s.formula_edit = TextEdit::new("=BAD");
+        s.cancel_formula_edit();
+        assert!(!s.editing_cell);
+        assert_eq!(s.formula_edit.text, "=A2+B2");
     }
 }

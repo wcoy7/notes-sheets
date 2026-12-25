@@ -231,6 +231,14 @@ fn scene_ribbon_data_filter(s: &mut AppState) {
     s.filter_col = 0;
 }
 
+fn scene_data_autofilter(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.set_ribbon_tab_id("data".into());
+    s.filter_enabled = true;
+    s.open_column_filter_menu(0);
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -258,6 +266,7 @@ fn main() {
             ("customize-qat", scene_customize_qat),
             ("ribbon-data", scene_ribbon_data),
             ("ribbon-data-filter", scene_ribbon_data_filter),
+            ("data-autofilter", scene_data_autofilter),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

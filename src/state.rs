@@ -6,7 +6,7 @@ use crate::samples::default_workbook;
 use crate::sync::{self, Msg as SyncMsg, Snapshot as SyncSnapshot, SyncConfig, SyncEvent, SyncHandle, To as SyncTo};
 use rune::{TextEdit, Tx};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -167,6 +167,7 @@ pub enum PopoverKind {
     RibbonModeMenu,
     RibbonModeStatusMenu,
     ValidationMenu,
+    ColumnFilterMenu,
 }
 
 pub struct AppState {
@@ -216,6 +217,11 @@ pub struct AppState {
     pub filter_enabled: bool,
     pub filter_col: usize,
     pub filter_edit: TextEdit,
+    pub filter_menu_col: Option<usize>,
+    pub filter_search: TextEdit,
+    pub column_filters: BTreeMap<usize, HashSet<String>>,
+    pub filter_text: BTreeMap<usize, String>,
+    pub sort_state: Option<(usize, bool)>,
     pub validation_col: usize,
     pub validation_rule: ValidationRule,
     pub freeze_header: bool,
@@ -276,6 +282,11 @@ impl Default for AppState {
             filter_enabled: false,
             filter_col: 0,
             filter_edit: TextEdit::new(""),
+            filter_menu_col: None,
+            filter_search: TextEdit::new(""),
+            column_filters: BTreeMap::new(),
+            filter_text: BTreeMap::new(),
+            sort_state: None,
             validation_col: 0,
             validation_rule: ValidationRule::None,
             freeze_header: false,
@@ -338,6 +349,11 @@ impl AppState {
             filter_enabled: false,
             filter_col: 0,
             filter_edit: TextEdit::new(""),
+            filter_menu_col: None,
+            filter_search: TextEdit::new(""),
+            column_filters: BTreeMap::new(),
+            filter_text: BTreeMap::new(),
+            sort_state: None,
             validation_col: 0,
             validation_rule: ValidationRule::None,
             freeze_header: false,
@@ -786,11 +802,15 @@ impl AppState {
     // --- Excel-style Data Tab Operations ---
 
     pub fn sort_active_col(&mut self, ascending: bool) {
+        self.sort_col(self.active.col, ascending);
+    }
+
+    pub fn sort_col(&mut self, col: usize, ascending: bool) {
         self.push_undo();
-        let col = self.active.col;
         let hdr = self.workbook.active().display_text(CellPos::new(col, 0));
         let col_name = if hdr.is_empty() { crate::formula::col_to_letters(col) } else { hdr };
         self.workbook.active_mut().sort_by_column(col, ascending);
+        self.sort_state = Some((col, ascending));
         self.sync_editors_from_active();
         self.persist();
         let dir = if ascending { "A–Z" } else { "Z–A" };
@@ -799,24 +819,109 @@ impl AppState {
 
     pub fn toggle_filter(&mut self) {
         self.filter_enabled = !self.filter_enabled;
+        self.popover = if self.popover == PopoverKind::ColumnFilterMenu {
+            PopoverKind::None
+        } else {
+            self.popover
+        };
         if self.filter_enabled {
             self.filter_col = self.active.col;
+            self.status_toast = Some("AutoFilter enabled — click ▾ on any header to sort or filter".into());
         } else {
             self.filter_edit = TextEdit::new("");
+            self.filter_search = TextEdit::new("");
+            self.filter_menu_col = None;
+            self.column_filters.clear();
+            self.filter_text.clear();
         }
+    }
+
+    pub fn open_column_filter_menu(&mut self, col: usize) {
+        if self.popover == PopoverKind::ColumnFilterMenu && self.filter_menu_col == Some(col) {
+            self.popover = PopoverKind::None;
+            self.filter_menu_col = None;
+        } else {
+            let existing = self.filter_text.get(&col).cloned().unwrap_or_default();
+            self.filter_search = TextEdit::new(existing);
+            self.filter_menu_col = Some(col);
+            self.filter_col = col;
+            self.popover = PopoverKind::ColumnFilterMenu;
+        }
+    }
+
+    pub fn col_has_active_filter(&self, col: usize) -> bool {
+        let has_excl = self.column_filters.get(&col).is_some_and(|s| !s.is_empty());
+        let has_txt = self.filter_text.get(&col).is_some_and(|t| !t.trim().is_empty());
+        has_excl || has_txt
+    }
+
+    pub fn active_filter_count(&self) -> usize {
+        let sheet = self.workbook.active();
+        (0..sheet.col_count)
+            .filter(|&c| self.col_has_active_filter(c))
+            .count()
+    }
+
+    pub fn toggle_filter_value(&mut self, col: usize, val_key: String) {
+        let entry = self.column_filters.entry(col).or_default();
+        if !entry.remove(&val_key) {
+            entry.insert(val_key);
+        }
+        if entry.is_empty() {
+            self.column_filters.remove(&col);
+        }
+    }
+
+    pub fn toggle_filter_select_all(&mut self, col: usize) {
+        let unique = self.workbook.active().unique_values_in_col(col);
+        let excluded_len = self.column_filters.get(&col).map(|s| s.len()).unwrap_or(0);
+        if excluded_len == 0 {
+            // Uncheck all values
+            let all_keys: HashSet<String> = unique.into_iter().map(|v| v.to_lowercase()).collect();
+            self.column_filters.insert(col, all_keys);
+        } else {
+            // Re-check all values
+            self.column_filters.remove(&col);
+        }
+    }
+
+    pub fn apply_filter_search_text(&mut self, col: usize) {
+        let q = self.filter_search.text.trim().to_string();
+        if q.is_empty() {
+            self.filter_text.remove(&col);
+        } else {
+            self.filter_text.insert(col, q);
+        }
+    }
+
+    pub fn clear_column_filter(&mut self, col: usize) {
+        self.column_filters.remove(&col);
+        self.filter_text.remove(&col);
+        self.filter_search = TextEdit::new("");
+        self.popover = PopoverKind::None;
+        self.filter_menu_col = None;
     }
 
     pub fn clear_filter(&mut self) {
         self.filter_edit = TextEdit::new("");
-        self.filter_enabled = false;
-        self.status_toast = Some("Filter cleared".into());
+        self.filter_search = TextEdit::new("");
+        self.column_filters.clear();
+        self.filter_text.clear();
+        self.filter_menu_col = None;
+        if self.popover == PopoverKind::ColumnFilterMenu {
+            self.popover = PopoverKind::None;
+        }
+        self.status_toast = Some("All filters cleared".into());
     }
 
     pub fn reapply_filter(&mut self) {
-        self.filter_col = self.active.col;
         self.filter_enabled = true;
-        let col = crate::formula::col_to_letters(self.filter_col);
-        self.status_toast = Some(format!("Filter applied to column {col}"));
+        let count = self.active_filter_count();
+        self.status_toast = Some(if count > 0 {
+            format!("Reapplied {count} column filter{}", if count == 1 { "" } else { "s" })
+        } else {
+            "AutoFilter ready — click ▾ on any header".into()
+        });
     }
 
     pub fn remove_duplicates_active(&mut self) {
@@ -1462,6 +1567,10 @@ impl AppState {
         self.active = CellPos::new(0, 0);
         self.sel_end = self.active;
         self.popover = PopoverKind::None;
+        self.filter_menu_col = None;
+        self.column_filters.clear();
+        self.filter_text.clear();
+        self.sort_state = None;
         self.sync_editors_from_active();
     }
 
@@ -1476,6 +1585,10 @@ impl AppState {
         self.active = CellPos::new(0, 0);
         self.sel_end = self.active;
         self.popover = PopoverKind::None;
+        self.filter_menu_col = None;
+        self.column_filters.clear();
+        self.filter_text.clear();
+        self.sort_state = None;
         self.sync_editors_from_active();
         self.persist();
     }

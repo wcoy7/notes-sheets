@@ -696,18 +696,83 @@ impl Sheet {
         Some(target_row)
     }
 
-    pub fn row_matches_filter(&self, row: usize, col: usize, query: &str) -> bool {
+    /// Returns distinct values in `col` across rows `1..=last_data_row()`, sorted naturally.
+    /// Empty cells within the data range are represented as `"(Blanks)"`.
+    pub fn unique_values_in_col(&self, col: usize) -> Vec<String> {
+        let last = self.last_data_row();
+        if last == 0 {
+            return Vec::new();
+        }
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        for r in 1..=last {
+            let txt = self.display_text(CellPos::new(col, r)).trim().to_string();
+            let display = if txt.is_empty() { "(Blanks)".to_string() } else { txt };
+            let key = display.to_lowercase();
+            seen.entry(key).or_insert(display);
+        }
+        let mut vals: Vec<String> = seen.into_values().collect();
+        vals.sort_by(|a, b| {
+            if a == "(Blanks)" {
+                return std::cmp::Ordering::Greater;
+            }
+            if b == "(Blanks)" {
+                return std::cmp::Ordering::Less;
+            }
+            let na = parse_numeric_text(a);
+            let nb = parse_numeric_text(b);
+            match (na, nb) {
+                (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+                _ => a.to_lowercase().cmp(&b.to_lowercase()),
+            }
+        });
+        vals
+    }
+
+    /// Normalized filter key for a cell value in `col` at `row`.
+    pub fn filter_value_key(&self, row: usize, col: usize) -> String {
+        let txt = self.display_text(CellPos::new(col, row)).trim().to_string();
+        if txt.is_empty() {
+            "(blanks)".to_string()
+        } else {
+            txt.to_lowercase()
+        }
+    }
+
+    /// Returns whether `col` looks like a populated table header column in row 0.
+    pub fn is_header_col(&self, col: usize) -> bool {
+        !self.get_raw(CellPos::new(col, 0)).trim().is_empty()
+    }
+
+    /// Checks whether `row` satisfies all active per-column value and text filters.
+    pub fn row_passes_filters(
+        &self,
+        row: usize,
+        excluded_by_col: &BTreeMap<usize, HashSet<String>>,
+        text_by_col: &BTreeMap<usize, String>,
+    ) -> bool {
         if row == 0 {
             return true;
         }
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return true;
+        for (&col, excluded) in excluded_by_col {
+            if excluded.is_empty() {
+                continue;
+            }
+            let key = self.filter_value_key(row, col);
+            if excluded.contains(&key) {
+                return false;
+            }
         }
-        if self.display_text(CellPos::new(col, row)).to_lowercase().contains(&q) {
-            return true;
+        for (&col, query) in text_by_col {
+            let q = query.trim().to_lowercase();
+            if q.is_empty() {
+                continue;
+            }
+            let txt = self.display_text(CellPos::new(col, row)).to_lowercase();
+            if !txt.contains(&q) {
+                return false;
+            }
         }
-        false
+        true
     }
 
     pub fn invalid_cells_for_rule(&self, col: usize, rule: ValidationRule) -> HashSet<CellPos> {
@@ -1293,5 +1358,39 @@ mod data_tests {
         let sub_row = s.add_subtotal_row(0).unwrap();
         assert_eq!(sub_row, 4);
         assert!(s.get_raw(CellPos::new(0, 4)).starts_with("=SUM("));
+    }
+
+    #[test]
+    fn autofilter_unique_values_and_multi_column_filter() {
+        let mut s = Sheet::new(1, "Budget", "Now");
+        s.set_cell(0, 0, "Category", CellStyle::default());
+        s.set_cell(1, 0, "Status", CellStyle::default());
+        s.set_cell(0, 1, "Rent", CellStyle::default());
+        s.set_cell(1, 1, "Paid", CellStyle::default());
+        s.set_cell(0, 2, "Groceries", CellStyle::default());
+        s.set_cell(1, 2, "Pending", CellStyle::default());
+        s.set_cell(0, 3, "Transit", CellStyle::default());
+        s.set_cell(1, 3, "Paid", CellStyle::default());
+        s.recalc();
+
+        assert!(s.is_header_col(0));
+        assert!(s.is_header_col(1));
+        assert!(!s.is_header_col(2));
+        assert_eq!(s.unique_values_in_col(1), vec!["Paid", "Pending"]);
+
+        let mut excl = BTreeMap::new();
+        let mut hide = HashSet::new();
+        hide.insert("pending".to_string());
+        excl.insert(1, hide);
+        let text_f = BTreeMap::new();
+        assert!(s.row_passes_filters(0, &excl, &text_f));
+        assert!(s.row_passes_filters(1, &excl, &text_f));
+        assert!(!s.row_passes_filters(2, &excl, &text_f));
+        assert!(s.row_passes_filters(3, &excl, &text_f));
+
+        let mut text_f2 = BTreeMap::new();
+        text_f2.insert(0, "tran".to_string());
+        assert!(!s.row_passes_filters(1, &excl, &text_f2));
+        assert!(s.row_passes_filters(3, &excl, &text_f2));
     }
 }

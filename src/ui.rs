@@ -451,64 +451,85 @@ fn main_pane(s: &AppState) -> El {
     pane = pane.child(formula_bar);
 
     if s.filter_enabled {
-        let col_letter = col_to_letters(s.filter_col);
-        let col_hdr = sheet.display_text(CellPos::new(s.filter_col, 0));
-        let col_desc = if col_hdr.is_empty() {
-            format!("Column {col_letter}")
+        let total = sheet.last_data_row();
+        let shown = (1..=total)
+            .filter(|&r| sheet.row_passes_filters(r, &s.column_filters, &s.filter_text))
+            .count();
+        let filtered_cols: Vec<String> = (0..sheet.col_count)
+            .filter(|&c| s.col_has_active_filter(c))
+            .map(|c| {
+                let h = sheet.display_text(CellPos::new(c, 0));
+                if h.is_empty() { col_to_letters(c) } else { h }
+            })
+            .collect();
+        let status_desc = if filtered_cols.is_empty() {
+            format!("AutoFilter on — click ▾ on any header to sort or filter ({total} rows)")
         } else {
-            format!("{col_hdr} ({col_letter})")
+            format!(
+                "Showing {shown} of {total} rows · Filtered: {}",
+                filtered_cols.join(", ")
+            )
         };
         pane = pane.child(
             row()
                 .key("filter-bar")
                 .w_full()
-                .h(30.0)
+                .h(28.0)
                 .px(12.0)
                 .gap(8.0)
                 .items_center()
+                .justify_between()
                 .fill(Color::srgb(0xEDF4EE))
                 .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
-                .child(icon(&icons::FILTER, 13.0).color(c_accent()))
-                .child(
-                    text(format!("Filter {col_desc}:"))
-                        .font(ui_style(11.4, 600.0, false, false))
-                        .color(c_accent_text())
-                )
                 .child(
                     row()
-                        .w(220.0)
-                        .h(22.0)
-                        .px(7.0)
+                        .gap(7.0)
                         .items_center()
-                        .radius(4.0)
-                        .fill(c_canvas_bg())
-                        .border(1.0, c_ribbon_divider())
+                        .child(icon(&icons::FILTER, 12.5).color(c_accent()))
                         .child(
-                            text_input(&s.filter_edit, ui_style(11.4, 400.0, false, false))
-                                .key("filter-input")
-                                .single_line()
-                                .w_full()
-                                .color(c_text_primary())
-                                .placeholder("Contains text or value…", c_text_muted())
-                                .label("Filter value")
-                                .on_edit(|s: &mut AppState| &mut s.filter_edit)
+                            text(status_desc)
+                                .font(ui_style(11.2, 500.0, false, true))
+                                .color(c_accent_text())
+                                .truncate()
                         )
                 )
                 .child(
-                    el()
-                        .key("filter-bar-clear")
-                        .h(20.0)
-                        .px(8.0)
-                        .center()
-                        .radius(4.0)
-                        .fill(c_canvas_bg())
-                        .border(1.0, c_ribbon_divider())
-                        .hover(c_hover())
-                        .on_press(|s: &mut AppState| s.clear_filter())
+                    row()
+                        .gap(6.0)
+                        .items_center()
                         .child(
-                            text("Clear")
-                                .font(ui_style(10.8, 500.0, false, false))
-                                .color(c_text_secondary())
+                            el()
+                                .key("filter-bar-clear")
+                                .h(20.0)
+                                .px(8.0)
+                                .center()
+                                .radius(4.0)
+                                .fill(c_canvas_bg())
+                                .border(1.0, c_ribbon_divider())
+                                .hover(c_hover())
+                                .on_press(|s: &mut AppState| s.clear_filter())
+                                .child(
+                                    text("Clear Filters")
+                                        .font(ui_style(10.6, 500.0, false, false))
+                                        .color(c_text_secondary())
+                                )
+                        )
+                        .child(
+                            el()
+                                .key("filter-bar-off")
+                                .h(20.0)
+                                .px(8.0)
+                                .center()
+                                .radius(4.0)
+                                .fill(c_canvas_bg())
+                                .border(1.0, c_ribbon_divider())
+                                .hover(c_hover())
+                                .on_press(|s: &mut AppState| s.toggle_filter())
+                                .child(
+                                    text("Turn Off")
+                                        .font(ui_style(10.6, 500.0, false, false))
+                                        .color(c_text_secondary())
+                                )
                         )
                 )
         );
@@ -1938,7 +1959,6 @@ fn spreadsheet_grid(s: &AppState) -> El {
     let (sel_a, sel_b) = s.selected_bounds();
     let ref_ranges = s.formula_refs_for_active();
     let invalid_cells = sheet.invalid_cells_for_rule(s.validation_col, s.validation_rule);
-    let filter_query = if s.filter_enabled { s.filter_edit.text.clone() } else { String::new() };
     let z = s.zoom;
     let col_hdr_h = COL_HDR_H * z;
     let row_hdr_w = ROW_HDR_W * z;
@@ -1988,7 +2008,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
 
     // Show up to 28 visible rows comfortably with full scroll support for all rows
     for r in 0..sheet.row_count {
-        if s.filter_enabled && !sheet.row_matches_filter(r, s.filter_col, &filter_query) {
+        if s.filter_enabled && !sheet.row_passes_filters(r, &s.column_filters, &s.filter_text) {
             continue;
         }
         let is_sel_row = r >= sel_a.row && r <= sel_b.row;
@@ -2092,6 +2112,43 @@ fn spreadsheet_grid(s: &AppState) -> El {
                         .color(fg)
                         .truncate()
                 );
+            }
+
+            // Excel-style AutoFilter dropdown button on every populated header cell in row 0
+            if s.filter_enabled && r == 0 && sheet.is_header_col(c) {
+                let col_filtered = s.col_has_active_filter(c);
+                let col_sorted = s.sort_state.filter(|(sc, _)| *sc == c).map(|(_, asc)| asc);
+                let btn_bg = if col_filtered {
+                    c_accent()
+                } else {
+                    Color::srgb(0xFFFFFF)
+                };
+                let btn_fg = if col_filtered {
+                    Color::srgb(0xFFFFFF)
+                } else {
+                    c_text_secondary()
+                };
+                let ic = if col_filtered {
+                    &icons::FILTER
+                } else if let Some(asc) = col_sorted {
+                    if asc { &icons::ARROW_UP } else { &icons::ARROW_DOWN }
+                } else {
+                    &icons::CHEVRON_DOWN
+                };
+                let sz = (16.0 * z).max(14.0);
+                let btn = el()
+                    .key(format!("hdr-filter-{c}"))
+                    .size(sz, sz)
+                    .center()
+                    .radius(3.0)
+                    .fill(btn_bg)
+                    .border(1.0, if col_filtered { c_accent() } else { c_ribbon_divider() })
+                    .hover(if col_filtered { c_accent_dark() } else { c_accent_pill() })
+                    .label("Sort and filter column")
+                    .absolute(w - sz - 3.0, (row_h - sz) * 0.5)
+                    .on_press(move |s: &mut AppState| s.open_column_filter_menu(c))
+                    .child(icon(ic, sz * 0.62).color(btn_fg));
+                cell_box = cell_box.child(btn);
             }
 
             grid_row = grid_row.child(cell_box);
@@ -2377,6 +2434,241 @@ fn popover_overlay(s: &AppState) -> El {
             }
             m
         }
+        PopoverKind::ColumnFilterMenu => {
+            let filter_col = s.filter_menu_col.unwrap_or(s.active.col);
+            let sheet = s.workbook.active();
+            let hdr_text = sheet.display_text(CellPos::new(filter_col, 0));
+            let col_title = if hdr_text.is_empty() {
+                format!("Column {}", col_to_letters(filter_col))
+            } else {
+                hdr_text
+            };
+            let sorted_asc = s.sort_state == Some((filter_col, true));
+            let sorted_desc = s.sort_state == Some((filter_col, false));
+            let has_filter = s.col_has_active_filter(filter_col);
+            let unique_vals = sheet.unique_values_in_col(filter_col);
+            let excluded = s.column_filters.get(&filter_col);
+            let q = s.filter_search.text.trim().to_lowercase();
+            let all_selected = excluded.map(|e| e.is_empty()).unwrap_or(true);
+
+            let mut val_list = col().key("cf-values").w_full().py(2.0);
+            val_list = val_list.child(
+                row()
+                    .key("cf-select-all")
+                    .w_full()
+                    .h(24.0)
+                    .px(8.0)
+                    .gap(7.0)
+                    .items_center()
+                    .radius(4.0)
+                    .hover(c_ribbon_hover())
+                    .on_press(move |s: &mut AppState| s.toggle_filter_select_all(filter_col))
+                    .child(customize_checkbox(all_selected))
+                    .child(
+                        text("(Select All)")
+                            .font(ui_style(11.4, 600.0, false, false))
+                            .color(c_text_primary())
+                    )
+            );
+            for (i, val) in unique_vals.iter().enumerate() {
+                if !q.is_empty() && !val.to_lowercase().contains(&q) {
+                    continue;
+                }
+                let key = val.to_lowercase();
+                let checked = !excluded.is_some_and(|e| e.contains(&key));
+                let val_label = val.clone();
+                val_list = val_list.child(
+                    row()
+                        .key(format!("cf-val-{i}"))
+                        .w_full()
+                        .h(23.0)
+                        .px(8.0)
+                        .gap(7.0)
+                        .items_center()
+                        .radius(4.0)
+                        .hover(c_ribbon_hover())
+                        .on_press(move |s: &mut AppState| s.toggle_filter_value(filter_col, key.clone()))
+                        .child(customize_checkbox(checked))
+                        .child(
+                            text(val_label)
+                                .font(ui_style(11.4, 450.0, false, true))
+                                .color(c_text_primary())
+                                .truncate()
+                        )
+                );
+            }
+
+            let mut card = menu_card("column-filter-menu", 224.0)
+                .on_press(|_s: &mut AppState| {})
+                .child(
+                    row()
+                        .w_full()
+                        .px(8.0)
+                        .py(4.0)
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text(col_title.clone())
+                                .font(ui_style(11.2, 650.0, false, false))
+                                .color(c_text_primary())
+                                .truncate()
+                        )
+                        .child(
+                            el()
+                                .size(18.0, 18.0)
+                                .center()
+                                .radius(4.0)
+                                .hover(c_hover())
+                                .on_press(|s: &mut AppState| {
+                                    s.popover = PopoverKind::None;
+                                    s.filter_menu_col = None;
+                                })
+                                .child(icon(&icons::CLOSE, 11.0).color(c_text_muted()))
+                        )
+                )
+                .child(el().w_full().h(1.0).my(2.0).fill(c_border()))
+                .child(
+                    row()
+                        .key("cf-sort-asc")
+                        .w_full()
+                        .h(26.0)
+                        .px(8.0)
+                        .gap(8.0)
+                        .items_center()
+                        .radius(5.0)
+                        .fill(if sorted_asc { c_accent_pill() } else { Color::TRANSPARENT })
+                        .hover(if sorted_asc { c_accent_pill() } else { c_hover() })
+                        .on_press(move |s: &mut AppState| {
+                            s.sort_col(filter_col, true);
+                            s.popover = PopoverKind::None;
+                            s.filter_menu_col = None;
+                        })
+                        .child(icon(&icons::SORT_ASC, 13.5).color(c_accent()))
+                        .child(
+                            text("Sort A to Z")
+                                .font(ui_style(11.6, if sorted_asc { 600.0 } else { 450.0 }, false, false))
+                                .color(c_text_primary())
+                        )
+                )
+                .child(
+                    row()
+                        .key("cf-sort-desc")
+                        .w_full()
+                        .h(26.0)
+                        .px(8.0)
+                        .gap(8.0)
+                        .items_center()
+                        .radius(5.0)
+                        .fill(if sorted_desc { c_accent_pill() } else { Color::TRANSPARENT })
+                        .hover(if sorted_desc { c_accent_pill() } else { c_hover() })
+                        .on_press(move |s: &mut AppState| {
+                            s.sort_col(filter_col, false);
+                            s.popover = PopoverKind::None;
+                            s.filter_menu_col = None;
+                        })
+                        .child(icon(&icons::SORT_DESC, 13.5).color(c_accent()))
+                        .child(
+                            text("Sort Z to A")
+                                .font(ui_style(11.6, if sorted_desc { 600.0 } else { 450.0 }, false, false))
+                                .color(c_text_primary())
+                        )
+                )
+                .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+                .child(
+                    row()
+                        .key("cf-clear-col")
+                        .w_full()
+                        .h(25.0)
+                        .px(8.0)
+                        .gap(8.0)
+                        .items_center()
+                        .radius(5.0)
+                        .hover(if has_filter { c_hover() } else { Color::TRANSPARENT })
+                        .on_press(move |s: &mut AppState| {
+                            if has_filter {
+                                s.clear_column_filter(filter_col);
+                            }
+                        })
+                        .child(icon(&icons::FILTER_OFF, 13.0).color(if has_filter { c_text_secondary() } else { c_text_muted() }))
+                        .child(
+                            text(format!("Clear Filter from \"{col_title}\""))
+                                .font(ui_style(11.2, 450.0, false, false))
+                                .color(if has_filter { c_text_primary() } else { c_text_muted() })
+                                .truncate()
+                        )
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .px(4.0)
+                        .py(3.0)
+                        .child(
+                            row()
+                                .w_full()
+                                .h(24.0)
+                                .px(7.0)
+                                .gap(5.0)
+                                .items_center()
+                                .radius(5.0)
+                                .fill(Color::srgb(0xF5F6F4))
+                                .border(1.0, c_ribbon_divider())
+                                .child(icon(&icons::SEARCH, 11.5).color(c_text_muted()))
+                                .child(
+                                    text_input(&s.filter_search, ui_style(11.2, 400.0, false, false))
+                                        .key("cf-search-input")
+                                        .single_line()
+                                        .grow(1.0)
+                                        .color(c_text_primary())
+                                        .placeholder("Search or contains…", c_text_muted())
+                                        .label("Search column values")
+                                        .on_edit(|s: &mut AppState| &mut s.filter_search)
+                                        .on_submit(move |s: &mut AppState, _tx: &mut rune::Tx| {
+                                            s.apply_filter_search_text(filter_col);
+                                            s.popover = PopoverKind::None;
+                                            s.filter_menu_col = None;
+                                        })
+                                )
+                        )
+                )
+                .child(
+                    el()
+                        .w_full()
+                        .h(148.0)
+                        .mt(2.0)
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_border())
+                        .child(val_list.scroll(ScrollSpec::default()).w_full().h_full())
+                );
+
+            card = card.child(
+                row()
+                    .w_full()
+                    .pt(6.0)
+                    .px(4.0)
+                    .justify_end()
+                    .child(
+                        el()
+                            .key("cf-btn-done")
+                            .h(23.0)
+                            .px(12.0)
+                            .center()
+                            .radius(5.0)
+                            .fill(c_accent())
+                            .hover(c_accent_dark())
+                            .on_press(|s: &mut AppState| {
+                                s.popover = PopoverKind::None;
+                                s.filter_menu_col = None;
+                            })
+                            .child(
+                                text("Done")
+                                    .font(ui_style(11.2, 600.0, false, false))
+                                    .color(c_canvas_bg())
+                            )
+                    )
+            );
+            card
+        }
         PopoverKind::None => el(),
     };
 
@@ -2433,6 +2725,40 @@ fn popover_overlay(s: &AppState) -> El {
                     .items_end()
                     .pt(QAT_H + 2.0)
                     .pr(10.0)
+                    .child(menu)
+            );
+    }
+
+    if s.popover == PopoverKind::ColumnFilterMenu {
+        let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+        let col = s.filter_menu_col.unwrap_or(s.active.col);
+        let sheet = s.workbook.active();
+        let z = s.zoom;
+        let col_x: f32 = (0..col).map(|c| sheet.col_width(c) * z).sum();
+        let ribbon_h = match s.ribbon_mode {
+            RibbonMode::Full => QAT_H + TAB_BAR_H + RIBBON_FULL_H,
+            RibbonMode::Icons => QAT_H + RIBBON_ICONS_H,
+            RibbonMode::Hidden => QAT_H,
+        };
+        let filter_bar_h = if s.filter_enabled { 28.0 } else { 0.0 };
+        let top_y = ribbon_h + FORMULA_BAR_H + filter_bar_h + (COL_HDR_H + ROW_H) * z + 2.0;
+        let left_x = (sb_off + ROW_HDR_W * z + col_x).min(820.0);
+        return el()
+            .key("popover-backdrop")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .on_press(|s: &mut AppState| {
+                s.popover = PopoverKind::None;
+                s.filter_menu_col = None;
+            })
+            .child(
+                row()
+                    .w_full()
+                    .items_start()
+                    .justify_start()
+                    .pt(top_y)
+                    .pl(left_x)
                     .child(menu)
             );
     }

@@ -3,7 +3,7 @@ use crate::formula::{CellPos, extract_refs, shift_formula_refs};
 use crate::model::{Cell, CellStyle, ChartKind, ChartSpec, CustomTemplate, GridLinesMode, HAlign, NumberFormat, Sheet, ValidationRule, Workbook, parse_csv};
 use crate::numbers::parse_numbers_file;
 use crate::qfx::{guess_category, parse_qfx};
-use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig};
+use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, ThemeSkin};
 use crate::samples::default_workbook;
 use crate::sync::{self, Msg as SyncMsg, Snapshot as SyncSnapshot, SyncConfig, SyncEvent, SyncHandle, To as SyncTo};
 use rune::{TextEdit, Tx};
@@ -95,6 +95,8 @@ pub struct UiPrefs {
     #[serde(default)]
     pub grid_lines: GridLinesMode,
     #[serde(default)]
+    pub theme_skin: ThemeSkin,
+    #[serde(default)]
     pub ribbon_config: RibbonConfig,
 }
 
@@ -115,6 +117,7 @@ impl Default for UiPrefs {
             zoom: 1.0,
             zebra_striping: true,
             grid_lines: GridLinesMode::Both,
+            theme_skin: ThemeSkin::Sage,
             ribbon_config: RibbonConfig::default(),
         }
     }
@@ -190,6 +193,9 @@ pub enum PopoverKind {
     GroupMenu,
     CellChoiceMenu,
     DatePickerMenu,
+    StylesGalleryMenu,
+    ThemeMenu,
+    ScreenTipsMenu,
 }
 
 pub struct AppState {
@@ -265,6 +271,26 @@ pub struct AppState {
     pub formula_point_origin: Option<CellPos>,
     pub formula_point_end: Option<CellPos>,
     pub formula_point_span: Option<(usize, usize)>,
+    // DevExpress Bars features: skins, command palette, backstage, radial, keytips, mini toolbar
+    pub theme_skin: ThemeSkin,
+    pub show_command_palette: bool,
+    pub palette_query: TextEdit,
+    pub palette_selected: usize,
+    pub show_backstage: bool,
+    pub backstage_section: BackstageSection,
+    pub show_radial_menu: bool,
+    pub show_keytips: bool,
+    pub hide_mini_toolbar: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BackstageSection {
+    #[default]
+    Home,
+    Templates,
+    ImportExport,
+    Sync,
+    Options,
 }
 
 impl Default for AppState {
@@ -347,6 +373,15 @@ impl Default for AppState {
             formula_point_origin: None,
             formula_point_end: None,
             formula_point_span: None,
+            theme_skin: prefs.theme_skin,
+            show_command_palette: false,
+            palette_query: TextEdit::new(""),
+            palette_selected: 0,
+            show_backstage: false,
+            backstage_section: BackstageSection::Home,
+            show_radial_menu: false,
+            show_keytips: false,
+            hide_mini_toolbar: false,
         }
     }
 }
@@ -431,6 +466,15 @@ impl AppState {
             formula_point_origin: None,
             formula_point_end: None,
             formula_point_span: None,
+            theme_skin: ThemeSkin::Sage,
+            show_command_palette: false,
+            palette_query: TextEdit::new(""),
+            palette_selected: 0,
+            show_backstage: false,
+            backstage_section: BackstageSection::Home,
+            show_radial_menu: false,
+            show_keytips: false,
+            hide_mini_toolbar: false,
         }
     }
 
@@ -442,6 +486,7 @@ impl AppState {
             zoom: self.zoom,
             zebra_striping: self.zebra_striping,
             grid_lines: self.grid_lines,
+            theme_skin: self.theme_skin,
             ribbon_config: self.ribbon_config.clone(),
         }
         .save();
@@ -475,6 +520,11 @@ impl AppState {
     }
 
     pub fn set_ribbon_tab_id(&mut self, tab_id: String) {
+        // Clicking the File tab opens the full-pane DevExpress/Office Backstage View!
+        if tab_id == "file" {
+            self.open_backstage(BackstageSection::Home);
+            return;
+        }
         if let Some(t) = self.ribbon_config.tab_by_id(&tab_id) {
             if let Some(b) = t.builtin {
                 self.ribbon_tab = b;
@@ -483,7 +533,129 @@ impl AppState {
         self.active_tab_id = tab_id;
         self.ribbon_mode = RibbonMode::Full;
         self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_keytips = false;
         self.save_prefs();
+    }
+
+    pub fn set_theme_skin(&mut self, skin: ThemeSkin) {
+        self.theme_skin = skin;
+        self.popover = PopoverKind::None;
+        self.save_prefs();
+        self.status_toast = Some(format!("Theme: {}", skin.label()));
+    }
+
+    pub fn cycle_theme_skin(&mut self) {
+        self.set_theme_skin(self.theme_skin.next());
+    }
+
+    pub fn open_command_palette(&mut self, tx: &mut Tx) {
+        self.popover = PopoverKind::None;
+        self.show_radial_menu = false;
+        self.show_keytips = false;
+        self.show_command_palette = true;
+        self.palette_query = TextEdit::new("");
+        self.palette_selected = 0;
+        tx.focus("palette-search-input", false);
+    }
+
+    pub fn close_command_palette(&mut self) {
+        self.show_command_palette = false;
+    }
+
+    pub fn palette_matches(&self) -> Vec<CommandId> {
+        let q = self.palette_query.text.trim().to_lowercase();
+        CommandId::ALL
+            .iter()
+            .copied()
+            .filter(|cmd| {
+                if q.is_empty() {
+                    return cmd.is_popular() || matches!(cmd, CommandId::CycleTheme | CommandId::ToggleRadialMenu | CommandId::OpenBackstage | CommandId::CustomizeRibbon);
+                }
+                cmd.label().to_lowercase().contains(&q)
+                    || cmd.short_label().to_lowercase().contains(&q)
+                    || cmd.description().to_lowercase().contains(&q)
+                    || cmd.category().label().to_lowercase().contains(&q)
+            })
+            .take(12)
+            .collect()
+    }
+
+    pub fn run_palette_selected(&mut self, tx: &mut Tx) {
+        let matches = self.palette_matches();
+        if let Some(&cmd) = matches.get(self.palette_selected).or_else(|| matches.first()) {
+            self.show_command_palette = false;
+            self.execute_command(cmd, tx);
+        }
+    }
+
+    pub fn open_backstage(&mut self, section: BackstageSection) {
+        self.popover = PopoverKind::None;
+        self.show_radial_menu = false;
+        self.show_command_palette = false;
+        self.show_keytips = false;
+        self.backstage_section = section;
+        self.show_backstage = true;
+    }
+
+    pub fn close_backstage(&mut self) {
+        self.show_backstage = false;
+    }
+
+    pub fn toggle_radial_menu(&mut self) {
+        self.popover = PopoverKind::None;
+        self.show_keytips = false;
+        self.show_command_palette = false;
+        self.show_radial_menu = !self.show_radial_menu;
+    }
+
+    pub fn toggle_keytips(&mut self) {
+        self.popover = PopoverKind::None;
+        self.show_radial_menu = false;
+        self.show_command_palette = false;
+        self.show_keytips = !self.show_keytips;
+    }
+
+    pub fn handle_keytip_char(&mut self, ch: char, tx: &mut Tx) -> bool {
+        let c = ch.to_ascii_lowercase();
+        self.show_keytips = false;
+        match c {
+            'f' => { self.open_backstage(BackstageSection::Home); true }
+            'h' => { self.set_ribbon_tab_id("home".into()); true }
+            'n' => { self.set_ribbon_tab_id("insert".into()); true }
+            'm' => { self.set_ribbon_tab_id("formulas".into()); true }
+            'd' => { self.set_ribbon_tab_id("data".into()); true }
+            'v' => { self.set_ribbon_tab_id("view".into()); true }
+            'k' => { self.open_command_palette(tx); true }
+            'r' => { self.toggle_radial_menu(); true }
+            'c' if self.show_charts => { self.set_ribbon_tab_id("ctx-charts".into()); true }
+            't' if self.filter_enabled || self.group_by_col.is_some() => {
+                self.set_ribbon_tab_id("ctx-table".into());
+                true
+            }
+            '1' => {
+                if let Some(&cmd) = self.ribbon_config.qat.first() {
+                    self.execute_command(cmd, tx);
+                    return true;
+                }
+                false
+            }
+            '2' => {
+                if let Some(&cmd) = self.ribbon_config.qat.get(1) {
+                    self.execute_command(cmd, tx);
+                    return true;
+                }
+                false
+            }
+            '3' => {
+                if let Some(&cmd) = self.ribbon_config.qat.get(2) {
+                    self.execute_command(cmd, tx);
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
     }
 
     pub fn open_customize_modal(&mut self, pane: CustomizePane) {
@@ -850,6 +1022,16 @@ impl AppState {
             CommandId::ZoomIn => self.adjust_zoom(0.1),
             CommandId::MoreMenu => self.toggle_popover(PopoverKind::MoreMenu),
             CommandId::CustomizeRibbon => self.open_customize_modal(CustomizePane::Ribbon),
+            CommandId::CommandPalette => self.open_command_palette(tx),
+            CommandId::ToggleRadialMenu => self.toggle_radial_menu(),
+            CommandId::ToggleKeyTips => self.toggle_keytips(),
+            CommandId::OpenBackstage => self.open_backstage(BackstageSection::Home),
+            CommandId::CycleTheme => self.cycle_theme_skin(),
+            CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
+            CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
+            CommandId::ThemeSlate => self.set_theme_skin(ThemeSkin::Slate),
+            CommandId::ThemePlum => self.set_theme_skin(ThemeSkin::Plum),
+            CommandId::ThemeDark => self.set_theme_skin(ThemeSkin::Dark),
         }
     }
 
@@ -1521,11 +1703,41 @@ impl AppState {
                 st.fill_color = Some(0xDCECE0);
                 st.text_color = Some(0x1B1F1C);
             }),
+            "subheader" => self.apply_style_change(|st| {
+                st.bold = true;
+                st.italic = false;
+                st.fill_color = Some(0xEAF1EB);
+                st.text_color = Some(0x2E5A3E);
+            }),
             "total" => self.apply_style_change(|st| {
                 st.bold = true;
                 st.italic = false;
                 st.fill_color = Some(0xF1F3F1);
                 st.text_color = Some(0x236B42);
+            }),
+            "good" => self.apply_style_change(|st| {
+                st.bold = false;
+                st.italic = false;
+                st.fill_color = Some(0xD9F0DC);
+                st.text_color = Some(0x1B5E34);
+            }),
+            "warning" => self.apply_style_change(|st| {
+                st.bold = false;
+                st.italic = false;
+                st.fill_color = Some(0xFEF3C7);
+                st.text_color = Some(0x92400E);
+            }),
+            "bad" => self.apply_style_change(|st| {
+                st.bold = false;
+                st.italic = false;
+                st.fill_color = Some(0xFBE4E4);
+                st.text_color = Some(0x991B1B);
+            }),
+            "input" => self.apply_style_change(|st| {
+                st.bold = false;
+                st.italic = false;
+                st.fill_color = Some(0xFFFBEB);
+                st.text_color = Some(0x1D4ED8);
             }),
             "accent" => self.apply_style_change(|st| {
                 st.bold = true;
@@ -1978,6 +2190,9 @@ impl AppState {
         self.active = clamped;
         if !extend_selection {
             self.sel_end = clamped;
+            self.hide_mini_toolbar = false;
+        } else {
+            self.hide_mini_toolbar = false;
         }
         let raw = self.workbook.active().get_raw(clamped).to_string();
         self.formula_edit = TextEdit::new(raw);

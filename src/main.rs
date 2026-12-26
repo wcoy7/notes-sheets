@@ -15,12 +15,35 @@ mod ui;
 
 use formula::CellPos;
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx};
-use state::{AppState, PopoverKind, RibbonMode, RibbonTab};
+use state::{AppState, BackstageSection, PopoverKind, RibbonMode, RibbonTab};
 use ribbon::CustomizePane;
 
 fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let shift = ev.mods.shift;
     if tx.text_focused() {
+        if s.show_command_palette {
+            match &ev.key {
+                Key::Escape => {
+                    s.close_command_palette();
+                    return true;
+                }
+                Key::Up => {
+                    s.palette_selected = s.palette_selected.saturating_sub(1);
+                    return true;
+                }
+                Key::Down => {
+                    let max = s.palette_matches().len().saturating_sub(1);
+                    s.palette_selected = (s.palette_selected + 1).min(max);
+                    return true;
+                }
+                Key::Enter => {
+                    s.run_palette_selected(tx);
+                    return true;
+                }
+                _ => {}
+            }
+            return false;
+        }
         // Excel-style interactive formula point mode: intercept arrows, Esc, Tab, and
         // finalize the active reference token when typing operators or delimiters.
         if s.editing_cell {
@@ -79,9 +102,26 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
+    if s.show_keytips {
+        if let Key::Escape = &ev.key {
+            s.show_keytips = false;
+            return true;
+        }
+        if let Key::Text(t) = &ev.key {
+            if let Some(ch) = t.chars().next() {
+                if s.handle_keytip_char(ch, tx) {
+                    return true;
+                }
+            }
+        }
+    }
+
     // Cmd/Ctrl shortcuts
     if ev.mods.cmd {
         match &ev.key {
+            Key::Command(c) if *c == 'k' => { s.open_command_palette(tx); return true; }
+            Key::Command(c) if *c == 'm' => { s.toggle_radial_menu(); return true; }
+            Key::Command(c) if *c == '/' => { s.toggle_keytips(); return true; }
             Key::Command(c) if *c == 'b' => { s.toggle_bold(); return true; }
             Key::Command(c) if *c == 'i' => { s.toggle_italic(); return true; }
             Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
@@ -101,6 +141,22 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     match &ev.key {
         Key::Escape => {
+            if s.show_command_palette {
+                s.close_command_palette();
+                return true;
+            }
+            if s.show_radial_menu {
+                s.show_radial_menu = false;
+                return true;
+            }
+            if s.show_keytips {
+                s.show_keytips = false;
+                return true;
+            }
+            if s.show_backstage {
+                s.close_backstage();
+                return true;
+            }
             if s.show_customize_modal {
                 s.close_customize_modal();
                 return true;
@@ -324,6 +380,49 @@ fn scene_date_picker(s: &mut AppState) {
     s.open_date_picker(s.active);
 }
 
+fn scene_devex_backstage(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.open_backstage(BackstageSection::Home);
+}
+
+fn scene_devex_palette(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.show_command_palette = true;
+}
+
+fn scene_devex_radial(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.show_radial_menu = true;
+}
+
+fn scene_devex_keytips(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.show_charts = true;
+    s.filter_enabled = true;
+    s.show_keytips = true;
+}
+
+fn scene_devex_dark(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.show_charts = true;
+    s.theme_skin = crate::ribbon::ThemeSkin::Dark;
+    s.active = CellPos::new(1, 1);
+    s.sel_end = CellPos::new(2, 4);
+}
+
+fn scene_devex_blue(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.theme_skin = crate::ribbon::ThemeSkin::Blue;
+    s.show_charts = true;
+    s.set_ribbon_tab_id("ctx-charts".into());
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -354,6 +453,12 @@ fn main() {
             ("data-autofilter", scene_data_autofilter),
             ("data-grouped", scene_data_grouped),
             ("date-picker", scene_date_picker),
+            ("devex-backstage", scene_devex_backstage),
+            ("devex-palette", scene_devex_palette),
+            ("devex-radial", scene_devex_radial),
+            ("devex-keytips", scene_devex_keytips),
+            ("devex-dark", scene_devex_dark),
+            ("devex-blue", scene_devex_blue),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

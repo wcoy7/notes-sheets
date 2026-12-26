@@ -462,3 +462,27 @@ pub static GROUP_ROWS: Icon = Icon {
     view: 24.0,
     body: r#"<rect x="3.5" y="4.5" width="17" height="4" rx="1" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="8.5" x2="6.5" y2="18.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><line x1="9.5" y1="12.5" x2="19" y2="12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><line x1="9.5" y1="17" x2="17" y2="17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
+
+pub static PALETTE: Icon = Icon {
+    name: "ns-palette",
+    view: 24.0,
+    body: r#"<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.4 0 2.3-1 2.3-2.2 0-.6-.2-1.1-.6-1.5-.4-.4-.6-.9-.6-1.4 0-1.1.9-2 2-2h2.3A3.6 3.6 0 0 0 21 9.8C21 6.3 17 3.5 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7.8" cy="11" r="1.2" fill="currentColor"/><circle cx="10.2" cy="7.4" r="1.2" fill="currentColor"/><circle cx="14.5" cy="7.4" r="1.2" fill="currentColor"/>"#,
+};
+
+pub static RADIAL: Icon = Icon {
+    name: "ns-radial",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.5 2.5"/><circle cx="12" cy="12" r="3" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.5"/><line x1="12" y1="3.5" x2="12" y2="8" stroke="currentColor" stroke-width="1.4"/><line x1="12" y1="16" x2="12" y2="20.5" stroke="currentColor" stroke-width="1.4"/><line x1="3.5" y1="12" x2="8" y2="12" stroke="currentColor" stroke-width="1.4"/><line x1="16" y1="12" x2="20.5" y2="12" stroke="currentColor" stroke-width="1.4"/>"#,
+};
+
+pub static KEYBOARD: Icon = Icon {
+    name: "ns-keyboard",
+    view: 24.0,
+    body: r#"<rect x="2.5" y="5.5" width="19" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="10" r="0.9" fill="currentColor"/><circle cx="10.5" cy="10" r="0.9" fill="currentColor"/><circle cx="14" cy="10" r="0.9" fill="currentColor"/><circle cx="17.5" cy="10" r="0.9" fill="currentColor"/><line x1="7.5" y1="14.5" x2="16.5" y2="14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>"#,
+};
+
+pub static HELP_CIRCLE: Icon = Icon {
+    name: "ns-help-circle",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.1-2.4 3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16.9" r="0.95" fill="currentColor"/>"#,
+};

@@ -3,6 +3,56 @@ use crate::state::RibbonTab;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ThemeSkin {
+    #[default]
+    Sage,
+    Blue,
+    Slate,
+    Plum,
+    Dark,
+}
+
+impl ThemeSkin {
+    pub const ALL: &'static [ThemeSkin] = &[
+        ThemeSkin::Sage,
+        ThemeSkin::Blue,
+        ThemeSkin::Slate,
+        ThemeSkin::Plum,
+        ThemeSkin::Dark,
+    ];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            ThemeSkin::Sage => "Sage",
+            ThemeSkin::Blue => "Blue",
+            ThemeSkin::Slate => "Slate",
+            ThemeSkin::Plum => "Plum",
+            ThemeSkin::Dark => "Dark",
+        }
+    }
+
+    pub fn swatch(&self) -> u32 {
+        match self {
+            ThemeSkin::Sage => 0x2E7D4F,
+            ThemeSkin::Blue => 0x1F5F99,
+            ThemeSkin::Slate => 0x3B4D5E,
+            ThemeSkin::Plum => 0x6E3A6D,
+            ThemeSkin::Dark => 0x1E2120,
+        }
+    }
+
+    pub fn next(&self) -> ThemeSkin {
+        match self {
+            ThemeSkin::Sage => ThemeSkin::Blue,
+            ThemeSkin::Blue => ThemeSkin::Slate,
+            ThemeSkin::Slate => ThemeSkin::Plum,
+            ThemeSkin::Plum => ThemeSkin::Dark,
+            ThemeSkin::Dark => ThemeSkin::Sage,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CommandCategory {
     #[default]
     Popular,
@@ -137,6 +187,16 @@ pub enum CommandId {
     ZoomIn,
     MoreMenu,
     CustomizeRibbon,
+    CommandPalette,
+    ToggleRadialMenu,
+    ToggleKeyTips,
+    OpenBackstage,
+    CycleTheme,
+    ThemeSage,
+    ThemeBlue,
+    ThemeSlate,
+    ThemePlum,
+    ThemeDark,
 }
 
 impl CommandId {
@@ -226,6 +286,16 @@ impl CommandId {
         CommandId::ZoomIn,
         CommandId::MoreMenu,
         CommandId::CustomizeRibbon,
+        CommandId::CommandPalette,
+        CommandId::ToggleRadialMenu,
+        CommandId::ToggleKeyTips,
+        CommandId::OpenBackstage,
+        CommandId::CycleTheme,
+        CommandId::ThemeSage,
+        CommandId::ThemeBlue,
+        CommandId::ThemeSlate,
+        CommandId::ThemePlum,
+        CommandId::ThemeDark,
     ];
 
     pub fn label(&self) -> &'static str {
@@ -315,6 +385,137 @@ impl CommandId {
             CommandId::ZoomIn => "Zoom In",
             CommandId::MoreMenu => "More Actions",
             CommandId::CustomizeRibbon => "Customize Ribbon",
+            CommandId::CommandPalette => "Command Search",
+            CommandId::ToggleRadialMenu => "Radial Quick Menu",
+            CommandId::ToggleKeyTips => "Toggle KeyTips",
+            CommandId::OpenBackstage => "File Backstage View",
+            CommandId::CycleTheme => "Cycle Theme Skin",
+            CommandId::ThemeSage => "Theme: Sage",
+            CommandId::ThemeBlue => "Theme: Classic Blue",
+            CommandId::ThemeSlate => "Theme: Slate",
+            CommandId::ThemePlum => "Theme: Plum",
+            CommandId::ThemeDark => "Theme: Dark Mode",
+        }
+    }
+
+    pub fn description(&self) -> &'static str {
+        match self {
+            CommandId::Save => "Save workbook and notify folder sync",
+            CommandId::Undo => "Undo the last edit",
+            CommandId::Redo => "Redo the previously undone edit",
+            CommandId::NewSheet => "Create a blank sheet",
+            CommandId::DuplicateSheet => "Make a copy of the active sheet",
+            CommandId::DeleteSheet => "Remove the active sheet",
+            CommandId::Templates => "Browse and edit built-in templates",
+            CommandId::SaveAsTemplate => "Save this sheet as a reusable template",
+            CommandId::ImportQfx => "Import QFX or OFX bank statements",
+            CommandId::ImportCsv => "Import quoted RFC-4180 CSV data",
+            CommandId::ExportCsv => "Export the active sheet to Downloads CSV",
+            CommandId::NewFolder => "Create a folder or smart folder",
+            CommandId::SyncMenu => "Choose a cloud sync folder",
+            CommandId::SyncNow => "Run an immediate sync check",
+            CommandId::ShowSyncFolder => "Open the active sync folder",
+            CommandId::Paste => "Paste range TSV or formula with shifted refs",
+            CommandId::Cut => "Copy selection and clear cells",
+            CommandId::Copy => "Copy selection to the system clipboard",
+            CommandId::CopyWithHeaders => "Copy selection with row 1 headers",
+            CommandId::ClearCell => "Clear raw values from selected cells",
+            CommandId::ClearFormatting => "Reset styles on selected cells",
+            CommandId::FormatMenu => "Choose Excel-style data type or format",
+            CommandId::Bold => "Toggle bold text formatting",
+            CommandId::Italic => "Toggle italic text formatting",
+            CommandId::TextColor => "Set cell text color",
+            CommandId::FillColor => "Set cell background fill color",
+            CommandId::FormatCurrency => "Format selection as Currency ($1,234.56)",
+            CommandId::FormatPercent => "Format selection as Percent (12.3%)",
+            CommandId::FormatNumber => "Format selection as Number (1,234.56)",
+            CommandId::FormatAuto => "Use automatic value formatting",
+            CommandId::AlignLeft => "Align cell content left",
+            CommandId::AlignCenter => "Center cell content horizontally",
+            CommandId::AlignRight => "Align cell content right",
+            CommandId::InsertRow => "Insert a row above the active cell",
+            CommandId::DeleteRow => "Delete the active row",
+            CommandId::InsertCol => "Insert a column left of the active cell",
+            CommandId::DeleteCol => "Delete the active column",
+            CommandId::StyleHeader => "Apply header preset style",
+            CommandId::StyleTotal => "Apply total summary preset style",
+            CommandId::StyleHighlight => "Apply amber highlight preset style",
+            CommandId::StyleNote => "Apply soft blue note preset style",
+            CommandId::AutoSum => "Insert a =SUM(...) formula",
+            CommandId::FnAverage => "Insert an =AVERAGE(...) formula",
+            CommandId::FnCount => "Insert a =COUNT(...) formula",
+            CommandId::FnMax => "Insert a =MAX(...) formula",
+            CommandId::FnIf => "Insert an =IF(...) formula",
+            CommandId::FnCountIf => "Insert a =COUNTIF(...) formula",
+            CommandId::FnSumIf => "Insert a =SUMIF(...) formula",
+            CommandId::FnVlookup => "Insert a =VLOOKUP(...) formula",
+            CommandId::FnToday => "Insert today's date formula",
+            CommandId::FnDays => "Calculate days between two dates",
+            CommandId::FunctionsMenu => "Open the formula snippet library",
+            CommandId::RefreshAll => "Recalculate all sheets and trigger sync",
+            CommandId::SortAsc => "Sort column ascending (keeps header pinned)",
+            CommandId::SortDesc => "Sort column descending (keeps header pinned)",
+            CommandId::ToggleFilter => "Show or hide Excel-style header AutoFilter",
+            CommandId::ClearFilter => "Clear all active column filters",
+            CommandId::ReapplyFilter => "Reapply active AutoFilter rules",
+            CommandId::RemoveDuplicates => "Remove duplicate data rows",
+            CommandId::TextToColumns => "Split delimited text into adjacent columns",
+            CommandId::TrimSpaces => "Trim leading/trailing and extra spaces",
+            CommandId::FillDown => "Copy top row downward with shifted formulas",
+            CommandId::DataValidation => "Highlight cells violating column rules",
+            CommandId::SubtotalRow => "Append a live =SUM(...) total row",
+            CommandId::GroupRows => "Group rows with collapsible headers and sums",
+            CommandId::FreezeHeader => "Pin row 1 above scrolling rows",
+            CommandId::FreezeFirstCol => "Pin column A divider",
+            CommandId::ColumnStats => "Show Count, Sum, Avg, Min, Max",
+            CommandId::AutoFitCol => "Resize active column to fit content",
+            CommandId::AutoFitAllCols => "Resize all columns to fit content",
+            CommandId::MoveColLeft => "Swap column left and remap formulas",
+            CommandId::MoveColRight => "Swap column right and remap formulas",
+            CommandId::ZebraStriping => "Toggle alternating row background tint",
+            CommandId::CycleGridLines => "Cycle Both / Horizontal / Vertical / None",
+            CommandId::AddChart => "Create a live chart from selection",
+            CommandId::ToggleCharts => "Show or hide the charts panel",
+            CommandId::ToggleSidebar => "Show or hide the sheets sidebar",
+            CommandId::RibbonFull => "Show tabbed full ribbon",
+            CommandId::RibbonIcons => "Show compact single-row icon strip",
+            CommandId::RibbonHidden => "Hide ribbon for maximum grid space",
+            CommandId::ZoomOut => "Decrease grid zoom by 10%",
+            CommandId::ZoomReset => "Reset grid zoom to 100%",
+            CommandId::ZoomIn => "Increase grid zoom by 10%",
+            CommandId::MoreMenu => "Open more sheet actions",
+            CommandId::CustomizeRibbon => "Customize tabs, groups, and QAT buttons",
+            CommandId::CommandPalette => "Search and run any command instantly",
+            CommandId::ToggleRadialMenu => "Open the circular radial quick menu",
+            CommandId::ToggleKeyTips => "Show keyboard KeyTip badges on the ribbon",
+            CommandId::OpenBackstage => "Open the full-pane File Backstage view",
+            CommandId::CycleTheme => "Switch to the next app color skin",
+            CommandId::ThemeSage => "Apply the default Sage green skin",
+            CommandId::ThemeBlue => "Apply the classic Office Blue skin",
+            CommandId::ThemeSlate => "Apply the calm Slate gray skin",
+            CommandId::ThemePlum => "Apply the rich Plum skin",
+            CommandId::ThemeDark => "Apply the modern Dark Mode skin",
+        }
+    }
+
+    pub fn shortcut(&self) -> Option<&'static str> {
+        match self {
+            CommandId::Save => Some("Ctrl+S"),
+            CommandId::Undo => Some("Ctrl+Z"),
+            CommandId::Redo => Some("Ctrl+Y"),
+            CommandId::NewSheet => Some("Ctrl+N"),
+            CommandId::Bold => Some("Ctrl+B"),
+            CommandId::Italic => Some("Ctrl+I"),
+            CommandId::Copy => Some("Ctrl+C"),
+            CommandId::CopyWithHeaders => Some("Ctrl+Shift+C"),
+            CommandId::Paste => Some("Ctrl+V"),
+            CommandId::ClearCell => Some("Del"),
+            CommandId::RibbonFull | CommandId::RibbonIcons | CommandId::RibbonHidden => Some("Ctrl+Shift+R"),
+            CommandId::CommandPalette => Some("Ctrl+K"),
+            CommandId::ToggleRadialMenu => Some("Ctrl+M"),
+            CommandId::ToggleKeyTips => Some("Ctrl+/"),
+            CommandId::AutoFitCol => Some("Dbl-click hdr"),
+            _ => None,
         }
     }
 
@@ -405,6 +606,16 @@ impl CommandId {
             CommandId::ZoomIn => "Zoom +",
             CommandId::MoreMenu => "More",
             CommandId::CustomizeRibbon => "Customize",
+            CommandId::CommandPalette => "Search",
+            CommandId::ToggleRadialMenu => "Radial",
+            CommandId::ToggleKeyTips => "KeyTips",
+            CommandId::OpenBackstage => "Backstage",
+            CommandId::CycleTheme => "Theme",
+            CommandId::ThemeSage => "Sage",
+            CommandId::ThemeBlue => "Blue",
+            CommandId::ThemeSlate => "Slate",
+            CommandId::ThemePlum => "Plum",
+            CommandId::ThemeDark => "Dark",
         }
     }
 
@@ -523,7 +734,17 @@ impl CommandId {
             | CommandId::ZoomReset
             | CommandId::ZoomIn
             | CommandId::MoreMenu
-            | CommandId::CustomizeRibbon => CommandCategory::Charts,
+            | CommandId::CustomizeRibbon
+            | CommandId::CommandPalette
+            | CommandId::ToggleRadialMenu
+            | CommandId::ToggleKeyTips
+            | CommandId::OpenBackstage
+            | CommandId::CycleTheme
+            | CommandId::ThemeSage
+            | CommandId::ThemeBlue
+            | CommandId::ThemeSlate
+            | CommandId::ThemePlum
+            | CommandId::ThemeDark => CommandCategory::Charts,
 
             CommandId::Save
             | CommandId::NewSheet
@@ -635,6 +856,16 @@ impl CommandId {
             CommandId::ZoomIn => &icons::PLUS,
             CommandId::MoreMenu => &icons::MORE_CIRCLE,
             CommandId::CustomizeRibbon => &icons::RIBBON_MODE,
+            CommandId::CommandPalette => &icons::SEARCH,
+            CommandId::ToggleRadialMenu => &icons::RADIAL,
+            CommandId::ToggleKeyTips => &icons::KEYBOARD,
+            CommandId::OpenBackstage => &icons::ALL_SHEETS,
+            CommandId::CycleTheme
+            | CommandId::ThemeSage
+            | CommandId::ThemeBlue
+            | CommandId::ThemeSlate
+            | CommandId::ThemePlum
+            | CommandId::ThemeDark => &icons::PALETTE,
         }
     }
 }

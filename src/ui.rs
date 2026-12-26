@@ -1,40 +1,98 @@
 use crate::formula::{CellPos, col_to_letters};
 use crate::icons;
 use crate::model::{ChartKind, ChartSpec, CustomTemplate, FILL_COLORS, HAlign, NumberFormat, TEXT_COLORS, ValidationRule};
-use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, RibbonGroupConfig};
-use crate::state::{AppState, PopoverKind, RibbonMode};
+use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, RibbonGroupConfig, ThemeSkin};
+use crate::state::{AppState, BackstageSection, PopoverKind, RibbonMode};
 use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, icon, row, text, text_input};
+use std::cell::Cell as StdCell;
 
-// Palette matching the uploaded Apple Notes–inspired mockup
-fn c_sidebar_bg() -> Color { Color::srgb(0xF3F4F2) }
-fn c_sidebar_selected() -> Color { Color::srgb(0xDCECE0) }
-fn c_search_bg() -> Color { Color::srgb(0xE6E8E5) }
-fn c_canvas_bg() -> Color { Color::srgb(0xFFFFFF) }
-fn c_border() -> Color { Color::srgb(0xE5E7E4) }
-fn c_grid_line() -> Color { Color::srgb(0xE8EAE7) }
-fn c_header_bg() -> Color { Color::srgb(0xF7F8F6) }
-fn c_header_active_bg() -> Color { Color::srgb(0xE2EFE4) }
-fn c_accent() -> Color { Color::srgb(0x2E7D4F) }
-fn c_accent_dark() -> Color { Color::srgb(0x256841) }
-fn c_accent_text() -> Color { Color::srgb(0x246A3E) }
-fn c_accent_pill() -> Color { Color::srgb(0xDCECE0) }
-fn c_ribbon_bg() -> Color { Color::srgb(0xF5F6F4) }
-fn c_ribbon_divider() -> Color { Color::srgb(0xD8DCD6) }
-fn c_ribbon_hover() -> Color { Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x14) }
+thread_local! {
+    static ACTIVE_SKIN: StdCell<ThemeSkin> = const { StdCell::new(ThemeSkin::Sage) };
+}
+
+fn cur_skin() -> ThemeSkin {
+    ACTIVE_SKIN.with(|c| c.get())
+}
+
+fn is_dark() -> bool {
+    cur_skin() == ThemeSkin::Dark
+}
+
+fn skin_accent_rgb() -> u32 {
+    match cur_skin() {
+        ThemeSkin::Sage => 0x2E7D4F,
+        ThemeSkin::Blue => 0x1F5F99,
+        ThemeSkin::Slate => 0x3B4D5E,
+        ThemeSkin::Plum => 0x6E3A6D,
+        ThemeSkin::Dark => 0x3EA66B,
+    }
+}
+
+fn skin_accent_dark_rgb() -> u32 {
+    match cur_skin() {
+        ThemeSkin::Sage => 0x256841,
+        ThemeSkin::Blue => 0x174B7A,
+        ThemeSkin::Slate => 0x2D3C4A,
+        ThemeSkin::Plum => 0x562C55,
+        ThemeSkin::Dark => 0x2E8553,
+    }
+}
+
+fn skin_pill_rgb() -> u32 {
+    match cur_skin() {
+        ThemeSkin::Sage => 0xDCECE0,
+        ThemeSkin::Blue => 0xDCE9F5,
+        ThemeSkin::Slate => 0xE0E6EC,
+        ThemeSkin::Plum => 0xEFE0EE,
+        ThemeSkin::Dark => 0x263B2F,
+    }
+}
+
+fn skin_accent_text_rgb() -> u32 {
+    match cur_skin() {
+        ThemeSkin::Sage => 0x246A3E,
+        ThemeSkin::Blue => 0x164E80,
+        ThemeSkin::Slate => 0x2D3C4A,
+        ThemeSkin::Plum => 0x5E2E5D,
+        ThemeSkin::Dark => 0x7EDBA4,
+    }
+}
+
+// Live-themed palette (driven by ACTIVE_SKIN set on every render pass)
+fn c_sidebar_bg() -> Color { if is_dark() { Color::srgb(0x232625) } else { Color::srgb(0xF3F4F2) } }
+fn c_sidebar_selected() -> Color { Color::srgb(skin_pill_rgb()) }
+fn c_search_bg() -> Color { if is_dark() { Color::srgb(0x2E3230) } else { Color::srgb(0xE6E8E5) } }
+fn c_canvas_bg() -> Color { if is_dark() { Color::srgb(0x1B1E1D) } else { Color::srgb(0xFFFFFF) } }
+fn c_border() -> Color { if is_dark() { Color::srgb(0x343937) } else { Color::srgb(0xE5E7E4) } }
+fn c_grid_line() -> Color { if is_dark() { Color::srgb(0x2C312F) } else { Color::srgb(0xE8EAE7) } }
+fn c_header_bg() -> Color { if is_dark() { Color::srgb(0x262A28) } else { Color::srgb(0xF7F8F6) } }
+fn c_header_active_bg() -> Color { Color::srgb(skin_pill_rgb()) }
+fn c_accent() -> Color { Color::srgb(skin_accent_rgb()) }
+fn c_accent_dark() -> Color { Color::srgb(skin_accent_dark_rgb()) }
+fn c_accent_text() -> Color { Color::srgb(skin_accent_text_rgb()) }
+fn c_accent_pill() -> Color { Color::srgb(skin_pill_rgb()) }
+fn c_ribbon_bg() -> Color { if is_dark() { Color::srgb(0x252927) } else { Color::srgb(0xF5F6F4) } }
+fn c_ribbon_divider() -> Color { if is_dark() { Color::srgb(0x3A3F3D) } else { Color::srgb(0xD8DCD6) } }
+fn c_ribbon_hover() -> Color { if is_dark() { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10) } else { Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x14) } }
+fn c_chrome_bg() -> Color { if is_dark() { Color::srgb(0x181B1A) } else { c_accent() } }
 fn c_chrome_hover() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C) }
 fn c_chrome_text() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xF2) }
 fn c_chrome_muted() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xBA) }
-fn c_status_bg() -> Color { Color::srgb(0xF2F3F1) }
-fn c_selection_wash() -> Color { Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x1A) }
+fn c_status_bg() -> Color { if is_dark() { Color::srgb(0x212423) } else { Color::srgb(0xF2F3F1) } }
+fn c_zebra_bg() -> Color { if is_dark() { Color::srgb(0x202422) } else { Color::srgb(0xF7F8F6) } }
+fn c_selection_wash() -> Color {
+    let rgb = skin_accent_rgb();
+    Color::srgba_u8(((rgb >> 16) & 0xFF) as u8, ((rgb >> 8) & 0xFF) as u8, (rgb & 0xFF) as u8, 0x24)
+}
 fn c_ref_highlight() -> Color { Color::srgb(0x3B82F6) }
-fn c_text_primary() -> Color { Color::srgb(0x1B1F1C) }
-fn c_text_secondary() -> Color { Color::srgb(0x4E5550) }
-fn c_text_muted() -> Color { Color::srgb(0x747C76) }
-fn c_toolbar_icon() -> Color { Color::srgb(0x444B46) }
-fn c_hover() -> Color { Color::srgba_u8(0x00, 0x00, 0x00, 0x0A) }
-fn c_popover_border() -> Color { Color::srgba_u8(0x00, 0x00, 0x00, 0x18) }
-fn c_error_text() -> Color { Color::srgb(0xB42318) }
+fn c_text_primary() -> Color { if is_dark() { Color::srgb(0xE8ECE9) } else { Color::srgb(0x1B1F1C) } }
+fn c_text_secondary() -> Color { if is_dark() { Color::srgb(0xB4BCB6) } else { Color::srgb(0x4E5550) } }
+fn c_text_muted() -> Color { if is_dark() { Color::srgb(0x88928C) } else { Color::srgb(0x747C76) } }
+fn c_toolbar_icon() -> Color { if is_dark() { Color::srgb(0xCDD4CF) } else { Color::srgb(0x444B46) } }
+fn c_hover() -> Color { if is_dark() { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E) } else { Color::srgba_u8(0x00, 0x00, 0x00, 0x0A) } }
+fn c_popover_border() -> Color { if is_dark() { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A) } else { Color::srgba_u8(0x00, 0x00, 0x00, 0x18) } }
+fn c_error_text() -> Color { if is_dark() { Color::srgb(0xF87171) } else { Color::srgb(0xB42318) } }
 
 fn ui_style(size: f32, weight: f32, italic: bool, tnum: bool) -> TextStyle {
     TextStyle {
@@ -62,17 +120,51 @@ const COL_HDR_H: f32 = 26.0;
 const ROW_H: f32 = 27.0;
 
 pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+    ACTIVE_SKIN.with(|c| c.set(s.theme_skin));
+
     let mut root = row()
         .key("root")
         .w_full()
         .h_full()
         .fill(c_canvas_bg());
 
+    if s.show_backstage {
+        root = root.child(backstage_view(s));
+        if s.show_templates_modal {
+            root = root.child(templates_modal(s));
+        }
+        if s.show_customize_modal {
+            root = root.child(customize_modal(s));
+        }
+        if s.show_command_palette {
+            root = root.child(command_palette_modal(s));
+        }
+        return root;
+    }
+
     if s.sidebar_open {
         root = root.child(sidebar(s));
     }
 
     root = root.child(main_pane(s));
+
+    // Floating Mini Toolbar on multi-cell range selection (DevExpress Bars)
+    let (sel_a, sel_b) = s.selected_bounds();
+    if sel_a != sel_b
+        && !s.hide_mini_toolbar
+        && !s.editing_cell
+        && s.popover == PopoverKind::None
+        && !s.show_command_palette
+        && !s.show_radial_menu
+        && !s.show_customize_modal
+        && !s.show_templates_modal
+    {
+        root = root.child(floating_mini_toolbar(s));
+    }
+
+    if s.show_radial_menu {
+        root = root.child(radial_menu_overlay(s));
+    }
 
     if s.popover != PopoverKind::None {
         root = root.child(popover_overlay(s));
@@ -90,6 +182,10 @@ pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         root = root.child(customize_modal(s));
     }
 
+    if s.show_command_palette {
+        root = root.child(command_palette_modal(s));
+    }
+
     root
 }
 
@@ -101,7 +197,7 @@ fn sidebar(s: &AppState) -> El {
         .px(10.0)
         .items_center()
         .justify_between()
-        .fill(c_accent())
+        .fill(c_chrome_bg())
         .border_sides([0.0, 0.0, 1.0, 0.0], c_accent_dark())
         .child(
             if cfg!(target_os = "macos") {
@@ -572,10 +668,12 @@ fn qat_bar(s: &AppState) -> El {
             CommandId::Redo => !s.redo_stack.is_empty(),
             _ => true,
         };
-        left = left.child(
-            chrome_icon_btn_owned(format!("qat-cmd-{i}"), cmd.icon(), 14.5, enabled, cmd.label())
-                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| s.execute_command(cmd, tx))
-        );
+        let mut btn = chrome_icon_btn_owned(format!("qat-cmd-{i}"), cmd.icon(), 14.5, enabled, cmd.label())
+            .on_press(move |s: &mut AppState, tx: &mut rune::Tx| s.execute_command(cmd, tx));
+        if s.show_keytips && i < 9 {
+            btn = btn.child(keytip_badge(format!("{}", i + 1)));
+        }
+        left = left.child(btn);
     }
     left = left
         .child(el().w(1.0).h(16.0).mx(3.0).fill(c_chrome_hover()))
@@ -618,6 +716,38 @@ fn qat_bar(s: &AppState) -> El {
                 )
         );
 
+    let mut search_pill = row()
+        .key("qat-cmd-search")
+        .h(22.0)
+        .px(8.0)
+        .gap(5.0)
+        .items_center()
+        .radius(5.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .hover(c_chrome_hover())
+        .label("Search commands (Ctrl+K)")
+        .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_command_palette(tx))
+        .child(icon(&icons::SEARCH, 11.5).color(c_chrome_text()))
+        .child(
+            text("Search")
+                .font(ui_style(10.8, 500.0, false, false))
+                .color(c_chrome_text())
+        )
+        .child(
+            text("Ctrl+K")
+                .font(ui_style(9.6, 500.0, false, true))
+                .color(c_chrome_muted())
+        );
+    if s.show_keytips {
+        search_pill = search_pill.child(keytip_badge("K".into()));
+    }
+
+    let radial_btn = chrome_icon_btn("qat-radial", &icons::RADIAL, 14.0, true, "Radial quick menu (Ctrl+M)")
+        .on_press(|s: &mut AppState| s.toggle_radial_menu());
+
+    let theme_btn = chrome_icon_btn("qat-theme", &icons::PALETTE, 14.0, true, "Theme skin")
+        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::ThemeMenu));
+
     let mode_pill = row()
         .key("btn-ribbon-mode")
         .h(22.0)
@@ -637,8 +767,11 @@ fn qat_bar(s: &AppState) -> El {
         .child(icon(&icons::CHEVRON_DOWN, 10.5).color(c_chrome_muted()));
 
     let right = row()
-        .gap(6.0)
+        .gap(4.0)
         .items_center()
+        .child(search_pill)
+        .child(radial_btn)
+        .child(theme_btn)
         .child(mode_pill);
 
     row()
@@ -648,7 +781,7 @@ fn qat_bar(s: &AppState) -> El {
         .px(10.0)
         .items_center()
         .justify_between()
-        .fill(c_accent())
+        .fill(c_chrome_bg())
         .border_sides(
             [0.0, 0.0, if s.ribbon_mode == RibbonMode::Hidden { 1.0 } else { 0.0 }, 0.0],
             c_accent_dark(),
@@ -663,27 +796,87 @@ fn ribbon_tab_bar(s: &AppState) -> El {
     for tab in s.ribbon_config.tabs.iter().filter(|t| t.visible) {
         let active = s.active_tab_id == tab.id;
         let tid = tab.id.clone();
-        tabs = tabs.child(
-            el()
-                .key(format!("ribbon-tab-{}", tab.id))
-                .h(TAB_BAR_H - 1.0)
-                .px(14.0)
-                .center()
-                .fill(if active { c_ribbon_bg() } else { Color::TRANSPARENT })
-                .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
-                .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(tid.clone()))
-                .child(
-                    text(tab.label.clone())
-                        .font(ui_style(11.8, if active { 600.0 } else { 500.0 }, false, false))
-                        .color(if active { c_accent_text() } else { c_chrome_text() })
-                )
+        let kt = match tab.id.as_str() {
+            "file" => Some("F"),
+            "home" => Some("H"),
+            "insert" => Some("N"),
+            "formulas" => Some("M"),
+            "data" => Some("D"),
+            "view" => Some("V"),
+            _ => None,
+        };
+        let mut t_el = row()
+            .key(format!("ribbon-tab-{}", tab.id))
+            .h(TAB_BAR_H - 1.0)
+            .px(if s.show_keytips { 9.0 } else { 13.0 })
+            .gap(4.0)
+            .center()
+            .fill(if active { c_ribbon_bg() } else { Color::TRANSPARENT })
+            .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
+            .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(tid.clone()));
+        if s.show_keytips {
+            if let Some(letter) = kt {
+                t_el = t_el.child(keytip_badge_inline(letter.into()));
+            }
+        }
+        t_el = t_el.child(
+            text(tab.label.clone())
+                .font(ui_style(11.8, if active { 600.0 } else { 500.0 }, false, false))
+                .color(if active { c_accent_text() } else { c_chrome_text() })
         );
+        tabs = tabs.child(t_el);
+    }
+
+    // Dynamic Contextual Tabs (DevExpress Bars style: tinted top-bar accent!)
+    let mut ctx_tabs: Vec<(&'static str, &'static str, u32, &'static str)> = Vec::new();
+    if s.show_charts {
+        ctx_tabs.push(("ctx-charts", "Chart Tools", 0xD97706, "C"));
+    }
+    if s.filter_enabled || s.group_by_col.is_some() {
+        ctx_tabs.push(("ctx-table", "Table Tools", 0x0D9488, "T"));
+    }
+    if s.editing_template_id.is_some() {
+        ctx_tabs.push(("ctx-template", "Template Tools", 0x7C3AED, "P"));
+    }
+    if !ctx_tabs.is_empty() {
+        tabs = tabs.child(el().w(1.0).h(15.0).mx(4.0).mb(5.0).fill(c_chrome_hover()));
+    }
+    for (id, label, tint_hex, kt) in ctx_tabs {
+        let active = s.active_tab_id == id;
+        let tint = Color::srgb(tint_hex);
+        let mut cel = row()
+            .key(format!("ribbon-tab-{id}"))
+            .h(TAB_BAR_H - 1.0)
+            .px(if s.show_keytips { 8.0 } else { 11.0 })
+            .gap(4.0)
+            .center()
+            .fill(if active { c_ribbon_bg() } else { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10) })
+            .border_sides([2.5, 0.0, 0.0, 0.0], tint)
+            .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
+            .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(id.into()));
+        if s.show_keytips {
+            cel = cel.child(keytip_badge_inline(kt.into()));
+        }
+        cel = cel.child(
+            text(label)
+                .font(ui_style(11.2, 600.0, false, false))
+                .color(if active { tint } else { c_chrome_text() })
+        );
+        tabs = tabs.child(cel);
     }
 
     let right_controls = row()
         .gap(2.0)
         .items_center()
         .pb(2.0)
+        .child(
+            chrome_icon_btn("btn-keytips", &icons::KEYBOARD, 13.0, s.show_keytips || true, "Toggle KeyTips (Ctrl+/)")
+                .on_press(|s: &mut AppState| s.toggle_keytips())
+        )
+        .child(
+            chrome_icon_btn("btn-screentips", &icons::HELP_CIRCLE, 13.0, true, "Shortcuts & ScreenTips")
+                .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::ScreenTipsMenu))
+        )
         .child(
             chrome_icon_btn("btn-ribbon-to-icons", &icons::CHEVRON_UP, 13.5, true, "Switch to Icons Only")
                 .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Icons))
@@ -700,7 +893,7 @@ fn ribbon_tab_bar(s: &AppState) -> El {
         .px(8.0)
         .items_end()
         .justify_between()
-        .fill(c_accent())
+        .fill(c_chrome_bg())
         .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
         .child(tabs)
         .child(right_controls)
@@ -717,6 +910,81 @@ fn ribbon_full_body(s: &AppState) -> El {
         .items_center()
         .fill(c_ribbon_bg())
         .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider());
+
+    // Dedicated contextual tab bands
+    match s.active_tab_id.as_str() {
+        "ctx-charts" => {
+            return bar
+                .child(ribbon_group("Chart Design", row().gap(4.0).items_center()
+                    .child(ribbon_large_btn("ctx-ch-add", &icons::BAR_CHART, "Add Chart", false)
+                        .on_press(|s: &mut AppState| s.add_chart_from_selection()))
+                    .child(ribbon_large_btn("ctx-ch-cycle", &icons::CHART_UP, "Cycle Type", false)
+                        .on_press(|s: &mut AppState| {
+                            if !s.workbook.active().charts.is_empty() {
+                                s.cycle_chart_kind(0);
+                            }
+                        }))
+                ))
+                .child(ribbon_divider())
+                .child(ribbon_group("Visibility", row().gap(4.0).items_center()
+                    .child(ribbon_large_btn("ctx-ch-hide", &icons::EYE_OFF, "Hide Panel", false)
+                        .on_press(|s: &mut AppState| {
+                            s.show_charts = false;
+                            s.set_ribbon_tab_id("home".into());
+                        }))
+                    .child(ribbon_large_btn("ctx-ch-del", &icons::TRASH, "Remove", false)
+                        .on_press(|s: &mut AppState| {
+                            let len = s.workbook.active().charts.len();
+                            if len > 0 {
+                                s.delete_chart(len - 1);
+                            }
+                        }))
+                ));
+        }
+        "ctx-table" => {
+            return bar
+                .child(ribbon_group("Filter & Sort", row().gap(3.0).items_center()
+                    .child(ribbon_large_btn("ctx-tb-clear", &icons::FILTER_OFF, "Clear All", false)
+                        .on_press(|s: &mut AppState| s.clear_filter()))
+                    .child(ribbon_large_btn("ctx-tb-off", &icons::CLOSE, "Turn Off", false)
+                        .on_press(|s: &mut AppState| {
+                            if s.filter_enabled { s.toggle_filter(); }
+                            if s.group_by_col.is_none() { s.set_ribbon_tab_id("data".into()); }
+                        }))
+                ))
+                .child(ribbon_divider())
+                .child(ribbon_group("Grouping", row().gap(3.0).items_center()
+                    .child(ribbon_large_btn("ctx-tb-grp", &icons::GROUP_ROWS, "Group By", s.group_by_col.is_some())
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::GroupMenu)))
+                    .child(col().gap(2.0)
+                        .child(ribbon_small_btn("ctx-tb-exp", &icons::ARROW_DOWN, "Expand All", false)
+                            .on_press(|s: &mut AppState| s.expand_all_groups()))
+                        .child(ribbon_small_btn("ctx-tb-col", &icons::ARROW_UP, "Ungroup", false)
+                            .on_press(|s: &mut AppState| s.set_group_by(None, None)))
+                    )
+                ))
+                .child(ribbon_divider())
+                .child(ribbon_group("Summarize", row().gap(3.0).items_center()
+                    .child(ribbon_large_btn("ctx-tb-sub", &icons::SUBTOTAL, "Subtotal", false)
+                        .on_press(|s: &mut AppState| s.add_subtotal_active()))
+                    .child(ribbon_large_btn("ctx-tb-dedupe", &icons::DEDUPE, "Dedupe", false)
+                        .on_press(|s: &mut AppState| s.remove_duplicates_active()))
+                ));
+        }
+        "ctx-template" => {
+            return bar
+                .child(ribbon_group("Template Editor", row().gap(4.0).items_center()
+                    .child(ribbon_large_btn("ctx-tpl-done", &icons::CHECK, "Save Defaults", true)
+                        .on_press(|s: &mut AppState| {
+                            s.finish_editing_template(true);
+                            s.set_ribbon_tab_id("home".into());
+                        }))
+                    .child(ribbon_large_btn("ctx-tpl-restore", &icons::REFRESH, "Restore", false)
+                        .on_press(|s: &mut AppState| s.restore_default_templates()))
+                ));
+        }
+        _ => {}
+    }
 
     let Some(tab) = s.ribbon_config.tab_by_id(&s.active_tab_id) else {
         return bar;
@@ -973,19 +1241,38 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
         ),
         "home-styles" => ribbon_group(
             "Styles",
-            col()
+            row()
                 .gap(3.0)
+                .items_center()
                 .child(
-                    row()
+                    col()
                         .gap(3.0)
-                        .child(style_preset_chip("rb-st-header", "Header", 0xDCECE0, 0x1B1F1C, true, false, "header"))
-                        .child(style_preset_chip("rb-st-total", "Total", 0xF1F3F1, 0x236B42, true, false, "total"))
+                        .child(
+                            row()
+                                .gap(3.0)
+                                .child(style_preset_chip("rb-st-header", "Header", 0xDCECE0, 0x1B1F1C, true, false, "header"))
+                                .child(style_preset_chip("rb-st-total", "Total", 0xF1F3F1, 0x236B42, true, false, "total"))
+                        )
+                        .child(
+                            row()
+                                .gap(3.0)
+                                .child(style_preset_chip("rb-st-accent", "Accent", 0xFDF1C2, 0x9A6700, true, false, "accent"))
+                                .child(style_preset_chip("rb-st-note", "Note", 0xDCE7FA, 0x2557A7, false, true, "note"))
+                        )
                 )
                 .child(
-                    row()
-                        .gap(3.0)
-                        .child(style_preset_chip("rb-st-accent", "Highlight", 0xFDF1C2, 0x9A6700, true, false, "accent"))
-                        .child(style_preset_chip("rb-st-note", "Note", 0xDCE7FA, 0x2557A7, false, true, "note"))
+                    el()
+                        .key("rb-st-more")
+                        .w(14.0)
+                        .h(47.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(if s.popover == PopoverKind::StylesGalleryMenu { c_accent_pill() } else { c_canvas_bg() })
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_ribbon_hover())
+                        .label("More cell styles")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::StylesGalleryMenu))
+                        .child(icon(&icons::CHEVRON_DOWN, 10.0).color(c_text_secondary()))
                 ),
         ),
         "home-tools" => ribbon_group(
@@ -1923,7 +2210,7 @@ fn ribbon_group(label: &'static str, content: El) -> El {
 fn ribbon_group_owned(label: String, content: El) -> El {
     col()
         .h(RIBBON_FULL_H - 8.0)
-        .px(4.0)
+        .px(3.0)
         .justify_between()
         .items_center()
         .child(
@@ -1947,9 +2234,9 @@ fn ribbon_large_btn(key: &'static str, ic: &'static rune::Icon, label: &'static 
 fn ribbon_large_btn_owned(key: impl Into<String>, ic: &'static rune::Icon, label: String, active: bool) -> El {
     col()
         .key(key.into())
-        .min_w(42.0)
+        .min_w(38.0)
         .h(54.0)
-        .px(5.0)
+        .px(4.0)
         .gap(3.0)
         .items_center()
         .justify_center()
@@ -2026,7 +2313,7 @@ fn style_preset_chip(
 ) -> El {
     row()
         .key(key)
-        .w(74.0)
+        .w(66.0)
         .h(22.0)
         .px(4.0)
         .gap(4.0)
@@ -2457,7 +2744,7 @@ fn render_grid_row(
         } else if in_sel && !is_active {
             c_selection_wash()
         } else if s.zebra_striping && zebra {
-            Color::srgb(0xF7F8F6)
+            c_zebra_bg()
         } else {
             c_canvas_bg()
         };
@@ -3448,6 +3735,177 @@ fn popover_overlay(s: &AppState) -> El {
                         ),
                 )
         }
+        PopoverKind::StylesGalleryMenu => {
+            let presets: &[(&str, &str, u32, u32, bool, bool)] = &[
+                ("header", "Header", 0xDCECE0, 0x1B1F1C, true, false),
+                ("subheader", "Subheader", 0xEAF1EB, 0x2E5A3E, true, false),
+                ("total", "Total", 0xF1F3F1, 0x236B42, true, false),
+                ("good", "Good", 0xD9F0DC, 0x1B5E34, false, false),
+                ("warning", "Warning", 0xFEF3C7, 0x92400E, false, false),
+                ("bad", "Bad", 0xFBE4E4, 0x991B1B, false, false),
+                ("input", "Input", 0xFFFBEB, 0x1D4ED8, false, false),
+                ("accent", "Highlight", 0xFDF1C2, 0x9A6700, true, false),
+                ("note", "Note", 0xDCE7FA, 0x2557A7, false, true),
+            ];
+            let mut m = menu_card("styles-gallery-menu", 224.0)
+                .on_press(|_s: &mut AppState| {})
+                .child(
+                    el().px(8.0).py(4.0).child(
+                        text("Cell Styles Gallery")
+                            .font(ui_style(10.8, 650.0, false, false))
+                            .color(c_text_muted()),
+                    ),
+                );
+            for chunk in presets.chunks(2) {
+                let mut r_el = row().w_full().gap(5.0).px(4.0).py(2.0);
+                for &(id, lbl, fhex, thex, bld, itl) in chunk {
+                    r_el = r_el.child(
+                        row()
+                            .key(format!("sg-{id}"))
+                            .grow(1.0)
+                            .h(28.0)
+                            .px(6.0)
+                            .gap(6.0)
+                            .items_center()
+                            .radius(5.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_ribbon_divider())
+                            .hover(c_ribbon_hover())
+                            .on_press(move |s: &mut AppState| {
+                                s.apply_preset_style(id);
+                                s.popover = PopoverKind::None;
+                            })
+                            .child(
+                                el()
+                                    .size(18.0, 18.0)
+                                    .center()
+                                    .radius(3.5)
+                                    .fill(Color::srgb(fhex))
+                                    .child(
+                                        text("Aa")
+                                            .font(ui_style(9.5, if bld { 700.0 } else { 500.0 }, itl, false))
+                                            .color(Color::srgb(thex)),
+                                    ),
+                            )
+                            .child(
+                                text(lbl)
+                                    .font(ui_style(11.0, 500.0, false, false))
+                                    .color(c_text_primary()),
+                            ),
+                    );
+                }
+                m = m.child(r_el);
+            }
+            m.child(el().w_full().h(1.0).my(4.0).fill(c_border()))
+                .child(
+                    menu_item("sg-clear", "Clear Cell Style", false).on_press(|s: &mut AppState| {
+                        s.clear_formatting_selected();
+                        s.popover = PopoverKind::None;
+                    }),
+                )
+        }
+        PopoverKind::ThemeMenu => {
+            let mut m = menu_card("theme-menu", 172.0)
+                .on_press(|_s: &mut AppState| {})
+                .child(
+                    el().px(10.0).py(4.0).child(
+                        text("Theme Skin")
+                            .font(ui_style(10.6, 650.0, false, false))
+                            .color(c_text_muted()),
+                    ),
+                );
+            for &skin in ThemeSkin::ALL {
+                let active = s.theme_skin == skin;
+                m = m.child(
+                    row()
+                        .key(format!("skin-{}", skin.label()))
+                        .w_full()
+                        .h(28.0)
+                        .px(10.0)
+                        .items_center()
+                        .justify_between()
+                        .radius(6.0)
+                        .fill(if active { c_accent_pill() } else { Color::TRANSPARENT })
+                        .hover(if active { c_accent_pill() } else { c_hover() })
+                        .on_press(move |s: &mut AppState| s.set_theme_skin(skin))
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .items_center()
+                                .child(
+                                    el()
+                                        .size(13.0, 13.0)
+                                        .radius(7.0)
+                                        .fill(Color::srgb(skin.swatch()))
+                                        .border(1.0, c_popover_border()),
+                                )
+                                .child(
+                                    text(skin.label())
+                                        .font(ui_style(12.0, if active { 600.0 } else { 450.0 }, false, false))
+                                        .color(if active { c_accent_text() } else { c_text_primary() }),
+                                ),
+                        )
+                        .child(if active {
+                            icon(&icons::CHECK, 12.0).color(c_accent_text())
+                        } else {
+                            el().size(12.0, 1.0)
+                        }),
+                );
+            }
+            m
+        }
+        PopoverKind::ScreenTipsMenu => {
+            let items: &[(&str, &str)] = &[
+                ("Command Search", "Ctrl+K"),
+                ("Radial Quick Menu", "Ctrl+M"),
+                ("Toggle KeyTips", "Ctrl+/"),
+                ("Cycle Ribbon Mode", "Ctrl+Shift+R"),
+                ("Copy with Headers", "Ctrl+Shift+C"),
+                ("Auto-Fit Column", "Dbl-click header"),
+                ("Formula Point Mode", "= then Arrows"),
+                ("Toggle Checkbox", "Space"),
+                ("Save Workbook", "Ctrl+S"),
+            ];
+            let mut m = menu_card("screentips-menu", 248.0)
+                .on_press(|_s: &mut AppState| {})
+                .child(
+                    el().px(10.0).py(4.0).child(
+                        text("Shortcuts & ScreenTips")
+                            .font(ui_style(10.8, 650.0, false, false))
+                            .color(c_text_muted()),
+                    ),
+                )
+                .child(el().w_full().h(1.0).my(2.0).fill(c_border()));
+            for (name, key_lbl) in items {
+                m = m.child(
+                    row()
+                        .w_full()
+                        .h(24.0)
+                        .px(10.0)
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text(*name)
+                                .font(ui_style(11.3, 450.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(
+                            el()
+                                .px(6.0)
+                                .h(18.0)
+                                .center()
+                                .radius(4.0)
+                                .fill(c_search_bg())
+                                .child(
+                                    text(*key_lbl)
+                                        .font(ui_style(9.6, 600.0, false, true))
+                                        .color(c_text_secondary()),
+                                ),
+                        ),
+                );
+            }
+            m
+        }
         PopoverKind::None => el(),
     };
 
@@ -3489,7 +3947,12 @@ fn popover_overlay(s: &AppState) -> El {
             );
     }
 
-    if s.popover == PopoverKind::RibbonModeMenu {
+    if matches!(s.popover, PopoverKind::RibbonModeMenu | PopoverKind::ThemeMenu | PopoverKind::ScreenTipsMenu) {
+        let (pt_y, pr_x) = match s.popover {
+            PopoverKind::ThemeMenu => (QAT_H + 2.0, 74.0),
+            PopoverKind::ScreenTipsMenu => (QAT_H + TAB_BAR_H + 2.0, 48.0),
+            _ => (QAT_H + 2.0, 10.0),
+        };
         return el()
             .key("popover-backdrop")
             .w_full()
@@ -3502,8 +3965,8 @@ fn popover_overlay(s: &AppState) -> El {
                     .h_full()
                     .justify_start()
                     .items_end()
-                    .pt(QAT_H + 2.0)
-                    .pr(10.0)
+                    .pt(pt_y)
+                    .pr(pr_x)
                     .child(menu)
             );
     }
@@ -3553,6 +4016,7 @@ fn popover_overlay(s: &AppState) -> El {
                 PopoverKind::FunctionsMenu => sb_off + 640.0,
                 PopoverKind::ValidationMenu => sb_off + 475.0,
                 PopoverKind::GroupMenu => sb_off + 600.0,
+                PopoverKind::StylesGalleryMenu => sb_off + 470.0,
                 PopoverKind::CellChoiceMenu | PopoverKind::DatePickerMenu => {
                     let sheet = s.workbook.active();
                     let cx: f32 = (0..s.active.col).map(|c| sheet.col_width(c) * s.zoom).sum();
@@ -3891,7 +4355,7 @@ fn charts_panel(s: &AppState) -> El {
         .px(14.0)
         .py(10.0)
         .gap(8.0)
-        .fill(Color::srgb(0xF8F9F7))
+        .fill(c_header_bg())
         .border_sides([1.0, 0.0, 0.0, 0.0], c_border())
         .child(
             row()
@@ -5418,4 +5882,704 @@ fn cust_mini_btn(key: &'static str, ic: &'static rune::Icon, label: &'static str
         .border_sides([0.0, 1.0, 0.0, 0.0], c_ribbon_divider())
         .label(label)
         .child(icon(ic, 11.5).color(c_text_secondary()))
+}
+
+// ============================================================================
+// DevExpress WinForms Bars Features:
+// KeyTips, Floating Mini Toolbar, Radial Menu, Command Palette, Backstage View
+// ============================================================================
+
+fn keytip_badge(label: String) -> El {
+    el()
+        .px(4.0)
+        .h(14.0)
+        .center()
+        .radius(3.0)
+        .fill(Color::srgb(0x1B1F1C))
+        .border(0.75, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x66))
+        .absolute(1.0, 1.0)
+        .child(
+            text(label)
+                .font(ui_style(8.6, 700.0, false, false))
+                .color(Color::srgb(0xFFFFFF)),
+        )
+}
+
+fn keytip_badge_inline(label: String) -> El {
+    el()
+        .px(3.5)
+        .h(14.0)
+        .center()
+        .radius(3.0)
+        .fill(Color::srgb(0x1B1F1C))
+        .border(0.75, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x66))
+        .child(
+            text(label)
+                .font(ui_style(8.4, 700.0, false, false))
+                .color(Color::srgb(0xFFFFFF)),
+        )
+}
+
+fn floating_mini_toolbar(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let style = sheet.get_style(s.active);
+    let align = sheet.effective_align(s.active);
+    let (sel_a, _sel_b) = s.selected_bounds();
+    let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+    let rb_h = match s.ribbon_mode {
+        RibbonMode::Full => QAT_H + TAB_BAR_H + RIBBON_FULL_H,
+        RibbonMode::Icons => QAT_H + RIBBON_ICONS_H,
+        RibbonMode::Hidden => QAT_H,
+    };
+    let fb_h = if s.filter_enabled { 28.0 } else { 0.0 };
+    let col_x: f32 = (0..sel_a.col).map(|c| sheet.col_width(c) * s.zoom).sum();
+    let row_y = (sel_a.row as f32) * ROW_H * s.zoom;
+    let x = (sb_off + ROW_HDR_W * s.zoom + col_x).min(680.0).max(sb_off + 12.0);
+    let y = (rb_h + FORMULA_BAR_H + fb_h + COL_HDR_H * s.zoom + row_y - 40.0).max(rb_h + 6.0);
+
+    let bar = row()
+        .key("mini-toolbar")
+        .h(32.0)
+        .px(6.0)
+        .gap(2.0)
+        .items_center()
+        .radius(8.0)
+        .fill(c_canvas_bg())
+        .border(1.0, c_popover_border())
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            el()
+                .key("mt-bold")
+                .size(24.0, 24.0)
+                .center()
+                .radius(5.0)
+                .fill(if style.bold { c_accent_pill() } else { Color::TRANSPARENT })
+                .hover(c_ribbon_hover())
+                .on_press(|s: &mut AppState| s.toggle_bold())
+                .child(text("B").font(ui_style(12.2, 700.0, false, false)).color(if style.bold { c_accent_text() } else { c_text_primary() })),
+        )
+        .child(
+            el()
+                .key("mt-italic")
+                .size(24.0, 24.0)
+                .center()
+                .radius(5.0)
+                .fill(if style.italic { c_accent_pill() } else { Color::TRANSPARENT })
+                .hover(c_ribbon_hover())
+                .on_press(|s: &mut AppState| s.toggle_italic())
+                .child(text("I").font(ui_style(12.2, 500.0, true, false)).color(if style.italic { c_accent_text() } else { c_text_primary() })),
+        )
+        .child(el().w(1.0).h(16.0).mx(2.0).fill(c_border()))
+        .child(ribbon_text_chip("mt-curr", "$", style.format == NumberFormat::Currency, "Currency").on_press(|s: &mut AppState| s.set_format(NumberFormat::Currency)))
+        .child(ribbon_text_chip("mt-pct", "%", style.format == NumberFormat::Percent, "Percent").on_press(|s: &mut AppState| s.set_format(NumberFormat::Percent)))
+        .child(ribbon_icon_btn("mt-date", &icons::CALENDAR, 13.0, style.format == NumberFormat::Date, "Date").on_press(|s: &mut AppState| s.set_format(NumberFormat::Date)))
+        .child(el().w(1.0).h(16.0).mx(2.0).fill(c_border()))
+        .child(ribbon_icon_btn("mt-align-l", &icons::ALIGN_LEFT, 13.0, align == HAlign::Left, "Align left").on_press(|s: &mut AppState| s.set_align(HAlign::Left)))
+        .child(ribbon_icon_btn("mt-align-c", &icons::ALIGN_CENTER, 13.0, align == HAlign::Center, "Align center").on_press(|s: &mut AppState| s.set_align(HAlign::Center)))
+        .child(ribbon_icon_btn("mt-align-r", &icons::ALIGN_RIGHT, 13.0, align == HAlign::Right, "Align right").on_press(|s: &mut AppState| s.set_align(HAlign::Right)))
+        .child(el().w(1.0).h(16.0).mx(2.0).fill(c_border()))
+        .child(ribbon_icon_btn("mt-fill", &icons::FILL_BUCKET, 13.0, false, "Fill color").on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::FillColor)))
+        .child(ribbon_icon_btn("mt-copy", &icons::COPY, 13.0, false, "Copy with headers").on_press(|s: &mut AppState| s.copy_active_with_headers(true)))
+        .child(
+            el()
+                .key("mt-close")
+                .size(20.0, 20.0)
+                .center()
+                .radius(4.0)
+                .hover(c_hover())
+                .on_press(|s: &mut AppState| s.hide_mini_toolbar = true)
+                .child(icon(&icons::CLOSE, 10.5).color(c_text_muted())),
+        );
+
+    el().absolute(x, y).child(bar)
+}
+
+fn radial_menu_overlay(_s: &AppState) -> El {
+    let items: &[(CommandId, &str, f32)] = &[
+        (CommandId::Copy, "Copy", -90.0),
+        (CommandId::Paste, "Paste", -45.0),
+        (CommandId::Bold, "Bold", 0.0),
+        (CommandId::FillColor, "Fill", 45.0),
+        (CommandId::AutoSum, "Sum", 90.0),
+        (CommandId::SortAsc, "Sort", 135.0),
+        (CommandId::ToggleFilter, "Filter", 180.0),
+        (CommandId::FormatMenu, "Format", 225.0),
+    ];
+    let size = 280.0;
+    let cx = size * 0.5;
+    let cy = size * 0.5;
+    let ring_r = 98.0;
+
+    let center = [cx, cy];
+    let mut shape = Shape::new();
+    // Outer filled disc
+    let disc_steps = 64usize;
+    let mut disc_pts = Vec::with_capacity(disc_steps);
+    for i in 0..disc_steps {
+        let a = i as f32 / disc_steps as f32 * std::f32::consts::TAU;
+        disc_pts.push([cx + 128.0 * a.cos(), cy + 128.0 * a.sin()]);
+    }
+    shape = shape.fill(disc_pts, c_canvas_bg());
+    // Smooth filled annulus ring (zero stroke seams)
+    let r_out = 123.0_f32;
+    let r_in = 73.0_f32;
+    let segs = 64usize;
+    let mut ring_pts = Vec::with_capacity((segs + 1) * 2);
+    for i in 0..=segs {
+        let a = i as f32 / segs as f32 * std::f32::consts::TAU;
+        ring_pts.push([cx + r_out * a.cos(), cy + r_out * a.sin()]);
+    }
+    for i in (0..=segs).rev() {
+        let a = i as f32 / segs as f32 * std::f32::consts::TAU;
+        ring_pts.push([cx + r_in * a.cos(), cy + r_in * a.sin()]);
+    }
+    shape = shape.fill(ring_pts, c_accent_pill());
+    // Outer crisp border
+    let border_path = Path::arc(center, 128.0, 0.0, std::f32::consts::TAU);
+    shape = shape.stroke_path(&border_path, 1.5, LineCap::Butt, c_ribbon_divider());
+    // Radial wedge spoke dividers
+    for &(_, _, deg) in items {
+        let rad = (deg + 22.5).to_radians();
+        let spoke = vec![
+            [cx + rad.cos() * 34.0, cy + rad.sin() * 34.0],
+            [cx + rad.cos() * 126.0, cy + rad.sin() * 126.0],
+        ];
+        shape = shape.stroke(spoke, 1.0, c_border());
+    }
+    let ring_canvas = canvas(shape).size(size, size);
+
+    let mut ring = el()
+        .key("radial-menu")
+        .size(size, size)
+        .on_press(|_s: &mut AppState| {})
+        .child(ring_canvas);
+
+    for (idx, &(cmd, lbl, deg)) in items.iter().enumerate() {
+        let rad = deg.to_radians();
+        let bx = cx + rad.cos() * ring_r - 28.0;
+        let by = cy + rad.sin() * ring_r - 22.0;
+        ring = ring.child(
+            col()
+                .key(format!("rad-{idx}"))
+                .size(56.0, 44.0)
+                .center()
+                .gap(2.0)
+                .radius(8.0)
+                .hover(c_accent_pill())
+                .absolute(bx, by)
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                    s.show_radial_menu = false;
+                    s.execute_command(cmd, tx);
+                })
+                .child(icon(cmd.icon(), 16.0).color(c_accent()))
+                .child(
+                    text(lbl)
+                        .font(ui_style(9.6, 600.0, false, false))
+                        .color(c_text_primary()),
+                ),
+        );
+    }
+
+    // Center hub close button
+    ring = ring.child(
+        el()
+            .key("radial-close")
+            .size(54.0, 54.0)
+            .center()
+            .radius(27.0)
+            .fill(c_accent())
+            .hover(c_accent_dark())
+            .absolute(cx - 27.0, cy - 27.0)
+            .on_press(|s: &mut AppState| s.show_radial_menu = false)
+            .child(icon(&icons::CLOSE, 18.0).color(c_chrome_text())),
+    );
+
+    el()
+        .key("radial-backdrop")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0)
+        .center()
+        .fill(Color::srgba_u8(0, 0, 0, 0x26))
+        .on_press(|s: &mut AppState| s.show_radial_menu = false)
+        .child(ring)
+}
+
+fn command_palette_modal(s: &AppState) -> El {
+    let matches = s.palette_matches();
+    let mut list = col().key("palette-list").w_full().py(4.0).gap(1.0);
+    for (i, &cmd) in matches.iter().enumerate() {
+        let selected = i == s.palette_selected;
+        let mut right_meta = row().gap(6.0).items_center();
+        if let Some(sc) = cmd.shortcut() {
+            right_meta = right_meta.child(
+                el()
+                    .px(6.0)
+                    .h(18.0)
+                    .center()
+                    .radius(4.0)
+                    .fill(if selected { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x22) } else { c_search_bg() })
+                    .child(
+                        text(sc)
+                            .font(ui_style(9.6, 600.0, false, true))
+                            .color(if selected { Color::srgb(0xFFFFFF) } else { c_text_secondary() }),
+                    ),
+            );
+        }
+        list = list.child(
+            row()
+                .key(format!("pal-{i}"))
+                .w_full()
+                .h(42.0)
+                .px(12.0)
+                .gap(10.0)
+                .items_center()
+                .justify_between()
+                .radius(7.0)
+                .fill(if selected { c_accent() } else { Color::TRANSPARENT })
+                .hover(if selected { c_accent() } else { c_ribbon_hover() })
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                    s.show_command_palette = false;
+                    s.execute_command(cmd, tx);
+                })
+                .child(
+                    row()
+                        .gap(10.0)
+                        .items_center()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(icon(cmd.icon(), 16.0).color(if selected { Color::srgb(0xFFFFFF) } else { c_accent() }))
+                        .child(
+                            col()
+                                .gap(1.0)
+                                .min_w(0.0)
+                                .child(
+                                    text(cmd.label())
+                                        .font(ui_style(12.2, 600.0, false, false))
+                                        .color(if selected { Color::srgb(0xFFFFFF) } else { c_text_primary() }),
+                                )
+                                .child(
+                                    text(cmd.description())
+                                        .font(ui_style(10.4, 400.0, false, false))
+                                        .color(if selected { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xD2) } else { c_text_muted() })
+                                        .truncate(),
+                                ),
+                        ),
+                )
+                .child(right_meta),
+        );
+    }
+
+    if matches.is_empty() {
+        list = list.child(
+            el().w_full().py(28.0).center().child(
+                text("No matching commands")
+                    .font(ui_style(12.0, 400.0, false, false))
+                    .color(c_text_muted()),
+            ),
+        );
+    }
+
+    let card = col()
+        .key("command-palette")
+        .w(540.0)
+        .max_h(440.0)
+        .padding(8.0)
+        .gap(6.0)
+        .radius(12.0)
+        .fill(c_canvas_bg())
+        .border(1.0, c_popover_border())
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            row()
+                .w_full()
+                .h(38.0)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .radius(8.0)
+                .fill(c_ribbon_bg())
+                .border(1.0, c_ribbon_divider())
+                .child(icon(&icons::SEARCH, 15.0).color(c_accent()))
+                .child(
+                    text_input(&s.palette_query, ui_style(13.2, 450.0, false, false))
+                        .key("palette-search-input")
+                        .single_line()
+                        .grow(1.0)
+                        .color(c_text_primary())
+                        .placeholder("Search commands, formats, charts, data tools…", c_text_muted())
+                        .label("Search commands")
+                        .on_edit(|s: &mut AppState| &mut s.palette_query)
+                        .on_submit(|s: &mut AppState, tx: &mut rune::Tx| s.run_palette_selected(tx)),
+                )
+                .child(
+                    text("Esc")
+                        .font(ui_style(10.0, 600.0, false, false))
+                        .color(c_text_muted()),
+                ),
+        )
+        .child(list.scroll(ScrollSpec::default()).w_full().h(320.0));
+
+    el()
+        .key("palette-backdrop")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0)
+        .pt(76.0)
+        .items_start()
+        .justify_center()
+        .fill(Color::srgba_u8(0, 0, 0, 0x36))
+        .on_press(|s: &mut AppState| s.close_command_palette())
+        .child(card)
+}
+
+fn backstage_view(s: &AppState) -> El {
+    let nav_items = [
+        (BackstageSection::Home, "Recent Sheets", &icons::ALL_SHEETS),
+        (BackstageSection::Templates, "Templates", &icons::TEMPLATES),
+        (BackstageSection::ImportExport, "Import & Export", &icons::UPLOAD),
+        (BackstageSection::Sync, "Cloud Sync", &icons::CLOUD),
+        (BackstageSection::Options, "Options & Theme", &icons::PALETTE),
+    ];
+
+    let mut rail = col()
+        .key("backstage-rail")
+        .w(220.0)
+        .h_full()
+        .px(12.0)
+        .py(14.0)
+        .gap(4.0)
+        .fill(c_chrome_bg())
+        .child(
+            row()
+                .key("bs-back")
+                .w_full()
+                .h(34.0)
+                .px(10.0)
+                .gap(8.0)
+                .items_center()
+                .radius(7.0)
+                .hover(c_chrome_hover())
+                .on_press(|s: &mut AppState| s.close_backstage())
+                .child(icon(&icons::CHEVRON_LEFT, 14.0).color(c_chrome_text()))
+                .child(
+                    text("Back to Sheet")
+                        .font(ui_style(12.4, 600.0, false, false))
+                        .color(c_chrome_text()),
+                ),
+        )
+        .child(el().w_full().h(1.0).my(6.0).fill(c_chrome_hover()));
+
+    for (sec, lbl, ic) in nav_items {
+        let active = s.backstage_section == sec;
+        rail = rail.child(
+            row()
+                .key(format!("bs-nav-{lbl}"))
+                .w_full()
+                .h(34.0)
+                .px(12.0)
+                .gap(9.0)
+                .items_center()
+                .radius(7.0)
+                .fill(if active { c_chrome_hover() } else { Color::TRANSPARENT })
+                .hover(c_chrome_hover())
+                .on_press(move |s: &mut AppState| s.backstage_section = sec)
+                .child(icon(ic, 15.0).color(c_chrome_text()))
+                .child(
+                    text(lbl)
+                        .font(ui_style(12.4, if active { 650.0 } else { 500.0 }, false, false))
+                        .color(c_chrome_text()),
+                ),
+        );
+    }
+
+    let content = match s.backstage_section {
+        BackstageSection::Home => {
+            let mut list = col().w_full().gap(6.0);
+            for sh in s.workbook.sheets.iter().filter(|sh| Some(sh.id) != s.editing_template_sheet_id) {
+                let id = sh.id;
+                let active = id == s.workbook.active_id;
+                list = list.child(
+                    row()
+                        .key(format!("bs-sheet-{id}"))
+                        .w_full()
+                        .h(48.0)
+                        .px(14.0)
+                        .items_center()
+                        .justify_between()
+                        .radius(8.0)
+                        .fill(if active { c_accent_pill() } else { c_ribbon_bg() })
+                        .border(1.0, if active { c_accent() } else { c_border() })
+                        .hover(c_accent_pill())
+                        .on_press(move |s: &mut AppState| {
+                            s.switch_sheet(id);
+                            s.close_backstage();
+                        })
+                        .child(
+                            col()
+                                .gap(2.0)
+                                .child(
+                                    text(sh.title.clone())
+                                        .font(ui_style(13.0, 600.0, false, false))
+                                        .color(c_text_primary()),
+                                )
+                                .child(
+                                    text(format!("{}  ·  {}", sh.time_label, sh.preview_text()))
+                                        .font(ui_style(11.0, 400.0, false, false))
+                                        .color(c_text_muted())
+                                        .truncate(),
+                                ),
+                        )
+                        .child(
+                            text(if active { "Active" } else { "Open" })
+                                .font(ui_style(11.0, 600.0, false, false))
+                                .color(c_accent_text()),
+                        ),
+                );
+            }
+            col()
+                .w_full()
+                .gap(16.0)
+                .child(
+                    row()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text("Recent Sheets")
+                                .font(ui_style(22.0, 700.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .child(bs_action_btn("bs-new", "New Sheet", true).on_press(|s: &mut AppState| {
+                                    s.new_sheet();
+                                    s.close_backstage();
+                                }))
+                                .child(bs_action_btn("bs-save", "Save Workbook", false).on_press(|s: &mut AppState| s.save_now()))
+                                .child(bs_action_btn("bs-dup", "Duplicate Active", false).on_press(|s: &mut AppState| {
+                                    s.duplicate_active_sheet();
+                                    s.close_backstage();
+                                })),
+                        ),
+                )
+                .child(list)
+        }
+        BackstageSection::Templates => col()
+            .w_full()
+            .gap(16.0)
+            .child(
+                text("Templates")
+                    .font(ui_style(22.0, 700.0, false, false))
+                    .color(c_text_primary()),
+            )
+            .child(
+                text("Create a sheet from one of 14 editable templates or save your current sheet as a reusable template.")
+                    .font(ui_style(12.6, 400.0, false, false))
+                    .color(c_text_secondary()),
+            )
+            .child(
+                row()
+                    .gap(10.0)
+                    .child(bs_action_btn("bs-open-tpl", "Open Templates Gallery", true).on_press(|s: &mut AppState| {
+                        s.close_backstage();
+                        s.open_templates_modal();
+                    }))
+                    .child(bs_action_btn("bs-save-tpl", "Save Current as Template", false).on_press(|s: &mut AppState| {
+                        s.save_active_as_template();
+                        s.close_backstage();
+                    })),
+            ),
+        BackstageSection::ImportExport => col()
+            .w_full()
+            .gap(14.0)
+            .child(
+                text("Import & Export")
+                    .font(ui_style(22.0, 700.0, false, false))
+                    .color(c_text_primary()),
+            )
+            .child(
+                row()
+                    .gap(10.0)
+                    .child(bs_card("bs-imp-qfx", &icons::UPLOAD, "Import QFX / OFX", "Bank statements with auto-categorization")
+                        .on_press(|s: &mut AppState| { s.close_backstage(); s.import_qfx_dialog(); }))
+                    .child(bs_card("bs-imp-csv", &icons::CSV_FILE, "Import CSV", "Quoted RFC-4180 tables into a new sheet")
+                        .on_press(|s: &mut AppState| { s.close_backstage(); s.import_csv_dialog(); })),
+            )
+            .child(
+                row()
+                    .gap(10.0)
+                    .child(bs_card("bs-imp-xlsx", &icons::GRID, "Import Excel (.xlsx)", "Workbooks, values, and formulas")
+                        .on_press(|s: &mut AppState| { s.close_backstage(); s.import_excel_dialog(); }))
+                    .child(bs_card("bs-imp-num", &icons::TEMPLATES, "Import Apple Numbers", "Modern .numbers spreadsheets")
+                        .on_press(|s: &mut AppState| { s.close_backstage(); s.import_numbers_dialog(); })),
+            )
+            .child(
+                row()
+                    .gap(10.0)
+                    .child(bs_card("bs-exp-csv", &icons::DOWNLOAD, "Export Active Sheet CSV", "Saves directly to your Downloads folder")
+                        .on_press(|s: &mut AppState| { s.export_active_csv(); s.close_backstage(); })),
+            ),
+        BackstageSection::Sync => {
+            let active_label = s.sync_place_label();
+            let dir_str = s
+                .sync_config
+                .dir
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Not syncing (local workbook only)".into());
+            col()
+                .w_full()
+                .gap(14.0)
+                .child(
+                    text("Cloud Folder Sync")
+                        .font(ui_style(22.0, 700.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    col()
+                        .w_full()
+                        .padding(16.0)
+                        .gap(6.0)
+                        .radius(10.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .child(
+                            text(format!("Current Location: {active_label}"))
+                                .font(ui_style(13.5, 650.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(
+                            text(dir_str)
+                                .font(ui_style(11.6, 400.0, false, true))
+                                .color(c_text_muted()),
+                        ),
+                )
+                .child(
+                    row()
+                        .gap(8.0)
+                        .child(bs_action_btn("bs-sync-choose", "Choose Folder…", true).on_press(|s: &mut AppState| s.choose_sync_folder_dialog()))
+                        .child(bs_action_btn("bs-sync-now", "Sync Now", false).on_press(|s: &mut AppState| s.sync_now()))
+                        .child(bs_action_btn("bs-sync-open", "Show Folder", false).on_press(|s: &mut AppState| s.open_sync_folder()))
+                        .child(bs_action_btn("bs-sync-local", "Local Only", false).on_press(|s: &mut AppState| s.set_sync_folder(None))),
+                )
+        }
+        BackstageSection::Options => {
+            let mut skins = row().gap(8.0);
+            for &skin in ThemeSkin::ALL {
+                let active = s.theme_skin == skin;
+                skins = skins.child(
+                    row()
+                        .key(format!("bs-skin-{}", skin.label()))
+                        .h(38.0)
+                        .px(14.0)
+                        .gap(8.0)
+                        .items_center()
+                        .radius(8.0)
+                        .fill(if active { c_accent_pill() } else { c_ribbon_bg() })
+                        .border(if active { 2.0 } else { 1.0 }, if active { c_accent() } else { c_border() })
+                        .hover(c_accent_pill())
+                        .on_press(move |s: &mut AppState| s.set_theme_skin(skin))
+                        .child(el().size(14.0, 14.0).radius(7.0).fill(Color::srgb(skin.swatch())))
+                        .child(
+                            text(skin.label())
+                                .font(ui_style(12.2, if active { 650.0 } else { 500.0 }, false, false))
+                                .color(c_text_primary()),
+                        ),
+                );
+            }
+            col()
+                .w_full()
+                .gap(16.0)
+                .child(
+                    text("Options & Theme")
+                        .font(ui_style(22.0, 700.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    col()
+                        .gap(8.0)
+                        .child(text("Theme Skin").font(ui_style(12.6, 650.0, false, false)).color(c_text_secondary()))
+                        .child(skins),
+                )
+                .child(
+                    col()
+                        .gap(8.0)
+                        .child(text("Ribbon Mode").font(ui_style(12.6, 650.0, false, false)).color(c_text_secondary()))
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .child(bs_action_btn("bs-rm-full", "Full Ribbon", s.ribbon_mode == RibbonMode::Full).on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Full)))
+                                .child(bs_action_btn("bs-rm-icons", "Icons Only", s.ribbon_mode == RibbonMode::Icons).on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Icons)))
+                                .child(bs_action_btn("bs-rm-hide", "Hidden", s.ribbon_mode == RibbonMode::Hidden).on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Hidden)))
+                                .child(bs_action_btn("bs-rm-cust", "Customize Ribbon…", false).on_press(|s: &mut AppState| {
+                                    s.close_backstage();
+                                    s.open_customize_modal(CustomizePane::Ribbon);
+                                })),
+                        ),
+                )
+        }
+    };
+
+    row()
+        .key("backstage-view")
+        .w_full()
+        .h_full()
+        .fill(c_canvas_bg())
+        .child(rail)
+        .child(
+            col()
+                .grow(1.0)
+                .h_full()
+                .padding(32.0)
+                .scroll(ScrollSpec::default())
+                .child(content),
+        )
+}
+
+fn bs_action_btn(key: &'static str, label: &'static str, primary: bool) -> El {
+    el()
+        .key(key)
+        .h(32.0)
+        .px(14.0)
+        .center()
+        .radius(7.0)
+        .fill(if primary { c_accent() } else { c_ribbon_bg() })
+        .border(1.0, if primary { c_accent() } else { c_ribbon_divider() })
+        .hover(if primary { c_accent_dark() } else { c_accent_pill() })
+        .child(
+            text(label)
+                .font(ui_style(12.0, 600.0, false, false))
+                .color(if primary { Color::srgb(0xFFFFFF) } else { c_text_primary() }),
+        )
+}
+
+fn bs_card(key: &'static str, ic: &'static rune::Icon, title: &'static str, subtitle: &'static str) -> El {
+    row()
+        .key(key)
+        .w(280.0)
+        .h(72.0)
+        .px(16.0)
+        .gap(12.0)
+        .items_center()
+        .radius(10.0)
+        .fill(c_ribbon_bg())
+        .border(1.0, c_border())
+        .hover(c_accent_pill())
+        .child(icon(ic, 22.0).color(c_accent()))
+        .child(
+            col()
+                .gap(2.0)
+                .child(
+                    text(title)
+                        .font(ui_style(13.0, 650.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    text(subtitle)
+                        .font(ui_style(10.8, 400.0, false, false))
+                        .color(c_text_muted()),
+                ),
+        )
 }

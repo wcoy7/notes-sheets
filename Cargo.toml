@@ -6,10 +6,18 @@ description = "An Apple Notes–inspired native spreadsheet app built with Rune.
 
 [dependencies]
 calamine = "0.40.0"
+mysql = { version = "28.0.4", default-features = false, features = ["minimal-rust", "native-tls"] }
+odbc-api = "30.1.0"
+postgres = "0.19.15"
 rune = { git = "https://github.com/anomalyco/rune", rev = "9dea0fb32014f93b4d45786fd4b1b00dd6d608e1" }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 snap = "1.1.2"
+tiberius = { version = "0.13.0", default-features = false, features = ["tds73", "native-tls"] }
+tokio = { version = "1", features = ["rt", "net"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "gzip"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [profile.dev]

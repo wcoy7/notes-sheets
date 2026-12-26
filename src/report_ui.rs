@@ -1,6 +1,7 @@
 use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, El, Shape, canvas, col, el, icon, row, text, text_input};
 
+use crate::datasource::DataSourceKind;
 use crate::formula::{CellPos, col_to_letters};
 use crate::icons;
 use crate::model::{HAlign, Sheet};
@@ -28,7 +29,8 @@ fn ui_style(size: f32, weight: f32, italic: bool, tnum: bool) -> TextStyle {
 }
 
 pub fn report_writer_overlay(s: &AppState) -> El {
-    let sheet = s.workbook.active();
+    let eff_sheet = s.effective_report_sheet_owned();
+    let sheet = &eff_sheet;
     let Some(report) = s.active_report() else {
         return el().key("report-empty").w_full().h_full();
     };
@@ -129,6 +131,8 @@ pub fn report_writer_overlay(s: &AppState) -> El {
             row()
                 .gap(5.0)
                 .items_center()
+                .child(top_btn("rw-data-sources", "Data Sources")
+                    .on_press(|s: &mut AppState| s.open_data_sources_modal()))
                 .child(top_btn("rw-group", &report.group_by_col.map(|c| format!("Grp: {}", col_to_letters(c))).unwrap_or_else(|| "Group".into()))
                     .on_press(|s: &mut AppState| s.cycle_report_group_col()))
                 .child(top_btn("rw-orient", match report.orientation {
@@ -447,7 +451,7 @@ pub fn report_writer_overlay(s: &AppState) -> El {
                 ),
         );
 
-    col()
+    let mut root = col()
         .key("report-writer-overlay")
         .w_full()
         .h_full()
@@ -462,7 +466,12 @@ pub fn report_writer_overlay(s: &AppState) -> El {
                 .child(center)
                 .child(right_pane),
         )
-        .child(status)
+        .child(status);
+
+    if s.show_ds_modal {
+        root = root.child(data_sources_modal(s, accent, accent_soft));
+    }
+    root
 }
 
 fn preview_canvas(
@@ -1026,7 +1035,17 @@ fn design_canvas(
 fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) -> El {
     let dark_editor = true;
     let spans = sql_spans(&s.report_sql_edit.text, dark_editor);
-    let result = execute_sql_query(&s.report_sql_edit.text, sheet);
+    let src_name = s.active_ds_name();
+    let (columns, rows, message, error) = if s.active_data_source_id.is_some() {
+        if let Some(ds) = &s.active_ext_dataset {
+            (ds.columns.clone(), ds.rows.clone(), ds.message.clone(), ds.error.clone())
+        } else {
+            (Vec::new(), Vec::new(), "Click \"Run Query\" to execute against the connected database.".into(), None)
+        }
+    } else {
+        let r = execute_sql_query(&s.report_sql_edit.text, sheet);
+        (r.columns, r.rows, r.message, r.error)
+    };
 
     let mono = TextStyle {
         size: 12.2,
@@ -1042,27 +1061,39 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
 
     let preset_bar = row()
         .w_full()
-        .gap(6.0)
+        .gap(5.0)
         .items_center()
         .justify_between()
         .child(
             row()
                 .gap(5.0)
                 .items_center()
-                .child(text("SQL Presets:").font(ui_style(10.0, 650.0, false, false)).color(Color::srgb(0xFFFFFF)))
+                .child(top_btn("rw-sql-src", &src_name).on_press(|s: &mut AppState| s.open_data_sources_modal()))
                 .child(top_btn("rw-sql-all", "SELECT *").on_press(|s: &mut AppState| s.set_sql_preset("all")))
                 .child(top_btn("rw-sql-top5", "Top 5").on_press(|s: &mut AppState| s.set_sql_preset("top5")))
-                .child(top_btn("rw-sql-agg", "Summary Agg").on_press(|s: &mut AppState| s.set_sql_preset("agg")))
-                .child(top_btn("rw-sql-def", "Filter > 0").on_press(|s: &mut AppState| s.set_sql_preset("default"))),
+                .child(top_btn("rw-sql-agg", "Summary").on_press(|s: &mut AppState| s.set_sql_preset("agg")))
+                .child(
+                    el()
+                        .key("rw-sql-run")
+                        .h(26.0)
+                        .px(10.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(accent)
+                        .hover(Color::srgb(0x165332))
+                        .on_press(|s: &mut AppState| s.run_report_sql_query())
+                        .child(text("▶ Run Query").font(ui_style(10.4, 700.0, false, false)).color(Color::srgb(0xFFFFFF))),
+                )
+                .child(top_btn("rw-sql-to-sheet", "→ Sheet").on_press(|s: &mut AppState| s.import_ext_dataset_to_sheet())),
         )
         .child(
-            text(if let Some(err) = &result.error {
+            text(if let Some(err) = &error {
                 err.clone()
             } else {
-                result.message.clone()
+                message.clone()
             })
-            .font(ui_style(10.0, 600.0, false, true))
-            .color(if result.error.is_some() { Color::srgb(0xFCA5A5) } else { Color::srgb(0xBBF7D0) })
+            .font(ui_style(9.6, 600.0, false, true))
+            .color(if error.is_some() { Color::srgb(0xFCA5A5) } else { Color::srgb(0xBBF7D0) })
             .truncate(),
         );
 
@@ -1109,7 +1140,7 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
                         .min_h(116.0)
                         .color(Color::srgb(0xE6ECE8))
                         .spans(spans)
-                        .placeholder("SELECT * FROM Sheet WHERE Amount > 0", Color::srgb(0x6B726D))
+                        .placeholder("SELECT * FROM table LIMIT 200", Color::srgb(0x6B726D))
                         .label("Raw SQL query editor")
                         .on_edit(|s: &mut AppState| &mut s.report_sql_edit),
                 ),
@@ -1130,10 +1161,10 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
                 .justify_between()
                 .items_center()
                 .child(text("Live Query Results").font(ui_style(11.0, 700.0, false, false)).color(accent))
-                .child(text(format!("{} column(s) · {} row(s)", result.columns.len(), result.rows.len())).font(ui_style(9.6, 500.0, false, true)).color(Color::srgb(0x6B726D))),
+                .child(text(format!("{} column(s) · {} row(s)", columns.len(), rows.len())).font(ui_style(9.6, 500.0, false, true)).color(Color::srgb(0x6B726D))),
         );
 
-    if let Some(err) = result.error {
+    if let Some(err) = error {
         table_card = table_card.child(
             el()
                 .w_full()
@@ -1142,10 +1173,10 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
                 .fill(Color::srgb(0xFEF2F2))
                 .child(text(err).font(ui_style(10.4, 500.0, false, false)).color(Color::srgb(0xB91C1C))),
         );
-    } else if !result.columns.is_empty() {
-        let cw = (590.0 / result.columns.len().max(1) as f32).max(60.0);
+    } else if !columns.is_empty() {
+        let cw = (590.0 / columns.len().max(1) as f32).max(60.0);
         let mut hrow = row().w_full().h(24.0).fill(accent).radius(3.0);
-        for col_name in &result.columns {
+        for col_name in &columns {
             hrow = hrow.child(
                 el()
                     .w(cw)
@@ -1156,7 +1187,7 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
             );
         }
         table_card = table_card.child(hrow);
-        for (i, rvals) in result.rows.iter().take(12).enumerate() {
+        for (i, rvals) in rows.iter().take(12).enumerate() {
             let mut trow = row()
                 .w_full()
                 .h(22.0)
@@ -1174,7 +1205,7 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
             }
             table_card = table_card.child(trow);
         }
-        if result.rows.is_empty() {
+        if rows.is_empty() {
             table_card = table_card.child(
                 el()
                     .w_full()
@@ -1197,8 +1228,303 @@ fn sql_canvas(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) ->
         .child(table_card)
 }
 
-fn field_explorer_tree(_s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) -> El {
+fn data_sources_modal(s: &AppState, accent: Color, accent_soft: Color) -> El {
+    let mut left_list = col().w(190.0).h_full().gap(4.0).padding(10.0).fill(Color::srgb(0xF6F7F5)).border_sides([0.0, 1.0, 0.0, 0.0], Color::srgb(0xDDE1DE));
+    left_list = left_list.child(text("SAVED SOURCES").font(ui_style(8.6, 700.0, false, false)).color(Color::srgb(0x6B726D)));
+    let sheet_active = s.active_data_source_id.is_none();
+    left_list = left_list.child(
+        row()
+            .key("ds-use-sheet")
+            .w_full()
+            .px(8.0)
+            .py(6.0)
+            .items_center()
+            .justify_between()
+            .radius(5.0)
+            .fill(if sheet_active { accent_soft } else { Color::TRANSPARENT })
+            .hover(accent_soft)
+            .on_press(|s: &mut AppState| {
+                s.bind_active_sheet_to_report();
+                s.close_data_sources_modal();
+            })
+            .child(text("Active Sheet").font(ui_style(10.6, 650.0, false, false)).color(Color::srgb(0x1F2320)))
+            .child(text(if sheet_active { "●" } else { "" }).font(ui_style(9.0, 700.0, false, false)).color(accent)),
+    );
+    for cfg in &s.data_sources {
+        let id = cfg.id;
+        let sel = s.ds_selected_id == Some(id);
+        let bound = s.active_data_source_id == Some(id);
+        left_list = left_list.child(
+            row()
+                .key(format!("ds-prof-{id}"))
+                .w_full()
+                .px(8.0)
+                .py(5.0)
+                .items_center()
+                .justify_between()
+                .radius(5.0)
+                .fill(if sel { Color::srgb(0xFFFFFF) } else { Color::TRANSPARENT })
+                .border(if sel { 1.0 } else { 0.0 }, accent)
+                .hover(accent_soft)
+                .on_press(move |s: &mut AppState| s.select_ds_profile(id))
+                .child(
+                    col()
+                        .gap(1.0)
+                        .child(text(&cfg.name).font(ui_style(10.4, 600.0, false, false)).color(Color::srgb(0x1F2320)).truncate())
+                        .child(text(cfg.kind.label()).font(ui_style(8.6, 500.0, false, false)).color(Color::srgb(0x6B726D))),
+                )
+                .child(text(if bound { "●" } else { "" }).font(ui_style(9.0, 700.0, false, false)).color(accent)),
+        );
+    }
+    left_list = left_list.child(el().grow(1.0)).child(
+        row()
+            .gap(4.0)
+            .child(
+                el()
+                    .key("ds-new-btn")
+                    .grow(1.0)
+                    .h(26.0)
+                    .center()
+                    .radius(5.0)
+                    .fill(accent)
+                    .on_press(|s: &mut AppState| {
+                        let k = s.ds_kind;
+                        s.new_ds_profile(k);
+                    })
+                    .child(text("+ New").font(ui_style(10.4, 650.0, false, false)).color(Color::srgb(0xFFFFFF))),
+            )
+            .child(
+                el()
+                    .key("ds-del-btn")
+                    .h(26.0)
+                    .px(8.0)
+                    .center()
+                    .radius(5.0)
+                    .fill(Color::srgb(0xFFFFFF))
+                    .border(1.0, Color::srgb(0xCFD5D0))
+                    .on_press(|s: &mut AppState| s.delete_selected_ds())
+                    .child(text("Del").font(ui_style(10.2, 500.0, false, false)).color(Color::srgb(0xB91C1C))),
+            ),
+    );
+
+    let mut kind_row = row().w_full().gap(4.0);
+    for &k in DataSourceKind::ALL {
+        let active = s.ds_kind == k;
+        kind_row = kind_row.child(
+            el()
+                .key(format!("ds-kind-{}", k.label()))
+                .h(24.0)
+                .px(7.0)
+                .center()
+                .radius(4.0)
+                .fill(if active { accent } else { Color::srgb(0xF1F3F1) })
+                .border(1.0, if active { accent } else { Color::srgb(0xD5DAD6) })
+                .on_press(move |s: &mut AppState| s.set_ds_draft_kind(k))
+                .child(text(k.label()).font(ui_style(9.6, if active { 700.0 } else { 500.0 }, false, false)).color(if active { Color::srgb(0xFFFFFF) } else { Color::srgb(0x1F2320) })),
+        );
+    }
+
+    let form_field = |key: &'static str, lbl: &'static str, te: &rune::TextEdit, ph: &'static str, on_edit: fn(&mut AppState) -> &mut rune::TextEdit| {
+        col()
+            .w_full()
+            .min_w(0.0)
+            .gap(2.0)
+            .child(text(lbl).font(ui_style(9.2, 650.0, false, false)).color(Color::srgb(0x4E5550)))
+            .child(
+                row()
+                    .w_full()
+                    .min_w(0.0)
+                    .h(26.0)
+                    .px(8.0)
+                    .items_center()
+                    .radius(5.0)
+                    .fill(Color::srgb(0xFFFFFF))
+                    .border(1.0, Color::srgb(0xCFD5D0))
+                    .child(
+                        text_input(te, ui_style(10.8, 400.0, false, false))
+                            .key(key)
+                            .single_line()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .color(Color::srgb(0x1F2320))
+                            .placeholder(ph, Color::srgb(0x8D958F))
+                            .label(lbl)
+                            .on_edit(on_edit),
+                    ),
+            )
+    };
+
+    let show_browse = matches!(s.ds_kind, DataSourceKind::Sqlite | DataSourceKind::RestJsonCsv);
+    let mut form = col()
+        .w(590.0)
+        .h_full()
+        .padding(16.0)
+        .gap(9.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(text("Database Expert / Data Sources").font(ui_style(14.0, 700.0, false, false)).color(Color::srgb(0x1F2320)))
+                .child(
+                    el()
+                        .key("ds-close")
+                        .size(24.0, 24.0)
+                        .center()
+                        .radius(4.0)
+                        .hover(Color::srgb(0xF1F3F1))
+                        .on_press(|s: &mut AppState| s.close_data_sources_modal())
+                        .child(icon(&icons::CLOSE, 12.0).color(Color::srgb(0x6B726D))),
+                ),
+        )
+        .child(kind_row)
+        .child(form_field("ds-name", "Connection Name", &s.ds_name_edit, "e.g. Production Sales DB", |s| &mut s.ds_name_edit))
+        .child(
+            row()
+                .w_full()
+                .min_w(0.0)
+                .gap(6.0)
+                .items_end()
+                .child(
+                    col()
+                        .w(if show_browse { 478.0 } else { 558.0 })
+                        .min_w(0.0)
+                        .child(form_field("ds-target", "File Path / Host:Port / DSN / URL", &s.ds_target_edit, s.ds_kind.target_hint(), |s| &mut s.ds_target_edit)),
+                )
+                .child(if show_browse {
+                    el()
+                        .key("ds-browse")
+                        .w(74.0)
+                        .h(26.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(Color::srgb(0xF1F3F1))
+                        .border(1.0, Color::srgb(0xCFD5D0))
+                        .on_press(|s: &mut AppState| s.pick_ds_file_dialog())
+                        .child(text("Browse…").font(ui_style(10.2, 600.0, false, false)).color(Color::srgb(0x1F2320)))
+                } else {
+                    el().w(0.0).h(0.0)
+                }),
+        );
+
+    if s.ds_kind.needs_auth() {
+        form = form.child(
+            row()
+                .w_full()
+                .min_w(0.0)
+                .gap(8.0)
+                .child(col().w(180.0).child(form_field("ds-db", "Database", &s.ds_db_edit, "e.g. analytics", |s| &mut s.ds_db_edit)))
+                .child(col().w(180.0).child(form_field("ds-user", "Username", &s.ds_user_edit, "e.g. sa / postgres", |s| &mut s.ds_user_edit)))
+                .child(col().w(182.0).child(form_field("ds-pass", "Password (RAM only)", &s.ds_pass_edit, "Never saved", |s| &mut s.ds_pass_edit))),
+        );
+    }
+
+    form = form.child(
+        col()
+            .gap(1.0)
+            .child(
+                text("Security: Passwords stay in memory for this session only and are never written to disk.")
+                    .font(ui_style(8.9, 450.0, false, false))
+                    .color(Color::srgb(0x6B726D)),
+            )
+            .child(
+                text("Write statements (DROP / DELETE / UPDATE / INSERT / ALTER) are blocked automatically.")
+                    .font(ui_style(8.9, 450.0, false, false))
+                    .color(Color::srgb(0x6B726D)),
+            ),
+    );
+
+    if let Some(msg) = &s.ds_status_msg {
+        form = form.child(
+            el()
+                .w_full()
+                .px(10.0)
+                .py(6.0)
+                .radius(5.0)
+                .fill(if s.ds_status_err { Color::srgb(0xFEF2F2) } else { accent_soft })
+                .child(text(msg).font(ui_style(10.2, 600.0, false, false)).color(if s.ds_status_err { Color::srgb(0xB91C1C) } else { accent })),
+        );
+    }
+
+    form = form.child(el().grow(1.0)).child(
+        row()
+            .w_full()
+            .justify_end()
+            .gap(8.0)
+            .child(
+                el()
+                    .key("ds-test")
+                    .h(30.0)
+                    .px(12.0)
+                    .center()
+                    .radius(6.0)
+                    .fill(Color::srgb(0xF1F3F1))
+                    .border(1.0, Color::srgb(0xCFD5D0))
+                    .on_press(|s: &mut AppState| s.test_ds_draft())
+                    .child(text("Test Connection").font(ui_style(10.8, 600.0, false, false)).color(Color::srgb(0x1F2320))),
+            )
+            .child(
+                el()
+                    .key("ds-connect")
+                    .h(30.0)
+                    .px(14.0)
+                    .center()
+                    .radius(6.0)
+                    .fill(accent)
+                    .on_press(|s: &mut AppState| s.connect_and_bind_ds())
+                    .child(text("Connect & Use in Report").font(ui_style(10.8, 700.0, false, false)).color(Color::srgb(0xFFFFFF))),
+            ),
+    );
+
+    el()
+        .key("ds-modal-backdrop")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0)
+        .center()
+        .fill(Color::srgba_u8(0, 0, 0, 0x70))
+        .on_press(|s: &mut AppState| s.close_data_sources_modal())
+        .child(
+            row()
+                .key("ds-modal")
+                .w(780.0)
+                .h(410.0)
+                .radius(10.0)
+                .fill(Color::srgb(0xFFFFFF))
+                .border(1.0, Color::srgb(0xCBD2CE))
+                .on_press(|_s: &mut AppState| {})
+                .child(left_list)
+                .child(form),
+        )
+}
+
+fn field_explorer_tree(s: &AppState, sheet: &Sheet, accent: Color, accent_soft: Color) -> El {
     let mut tree = col().w_full().gap(2.0);
+    if !s.active_ext_tables.is_empty() {
+        tree = tree.child(
+            text("DATABASE TABLES")
+                .font(ui_style(8.6, 700.0, false, false))
+                .color(accent),
+        );
+        for tbl in s.active_ext_tables.iter().take(6) {
+            let tname = tbl.name.clone();
+            tree = tree.child(
+                row()
+                    .key(format!("rw-tbl-{tname}"))
+                    .w_full()
+                    .h(21.0)
+                    .px(6.0)
+                    .gap(4.0)
+                    .items_center()
+                    .radius(4.0)
+                    .hover(accent_soft)
+                    .on_press(move |s: &mut AppState| s.load_ds_table_to_report(tname.clone()))
+                    .child(text("▤").font(ui_style(9.4, 700.0, false, false)).color(accent))
+                    .child(text(&tbl.name).font(ui_style(9.8, 550.0, false, false)).color(Color::srgb(0x1F2320)).truncate()),
+            );
+        }
+        tree = tree.child(el().h(5.0));
+    }
     tree = tree.child(
         text("SHEET / DATABASE FIELDS")
             .font(ui_style(8.6, 700.0, false, false))

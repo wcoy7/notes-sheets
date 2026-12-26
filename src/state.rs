@@ -1,5 +1,9 @@
 use crate::excel::parse_excel_file;
 use crate::formula::{CellPos, extract_refs, shift_formula_refs};
+use crate::datasource::{
+    DataSourceConfig, DataSourceKind, ExternalDataset, SchemaTable, dataset_to_virtual_sheet,
+    list_tables as ds_list_tables, run_query as ds_run_query, test_connection as ds_test_connection,
+};
 use crate::model::{
     Cell, CellStyle, ChartKind, ChartSpec, CondFormatKind, CondFormatRule, CustomTemplate,
     GridLinesMode, HAlign, NumberFormat, Sheet, SummaryKind, VAlign, ValidationRule, Workbook,
@@ -17,7 +21,7 @@ use crate::samples::default_workbook;
 use crate::sync::{self, Msg as SyncMsg, Snapshot as SyncSnapshot, SyncConfig, SyncEvent, SyncHandle, To as SyncTo};
 use rune::{TextEdit, Tx};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -353,6 +357,22 @@ pub struct AppState {
     pub report_find_edit: TextEdit,
     pub report_formula_edit: TextEdit,
     pub report_sql_edit: TextEdit,
+    // External Data Sources (SQLite, SQL Server, Postgres, MySQL, ODBC, REST JSON/CSV)
+    pub data_sources: Vec<DataSourceConfig>,
+    pub ds_passwords: HashMap<u64, String>,
+    pub active_data_source_id: Option<u64>,
+    pub active_ext_dataset: Option<ExternalDataset>,
+    pub active_ext_tables: Vec<SchemaTable>,
+    pub show_ds_modal: bool,
+    pub ds_selected_id: Option<u64>,
+    pub ds_status_msg: Option<String>,
+    pub ds_status_err: bool,
+    pub ds_kind: DataSourceKind,
+    pub ds_name_edit: TextEdit,
+    pub ds_target_edit: TextEdit,
+    pub ds_db_edit: TextEdit,
+    pub ds_user_edit: TextEdit,
+    pub ds_pass_edit: TextEdit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -503,6 +523,21 @@ impl Default for AppState {
             report_find_edit: TextEdit::new(""),
             report_formula_edit: TextEdit::new(""),
             report_sql_edit: TextEdit::new(""),
+            data_sources: DataSourceConfig::load_all(),
+            ds_passwords: HashMap::new(),
+            active_data_source_id: None,
+            active_ext_dataset: None,
+            active_ext_tables: Vec::new(),
+            show_ds_modal: false,
+            ds_selected_id: None,
+            ds_status_msg: None,
+            ds_status_err: false,
+            ds_kind: DataSourceKind::Sqlite,
+            ds_name_edit: TextEdit::new("SQLite Database"),
+            ds_target_edit: TextEdit::new(""),
+            ds_db_edit: TextEdit::new(""),
+            ds_user_edit: TextEdit::new(""),
+            ds_pass_edit: TextEdit::new(""),
         }
     }
 }
@@ -622,6 +657,21 @@ impl AppState {
             report_find_edit: TextEdit::new(""),
             report_formula_edit: TextEdit::new(""),
             report_sql_edit: TextEdit::new(""),
+            data_sources: Vec::new(),
+            ds_passwords: HashMap::new(),
+            active_data_source_id: None,
+            active_ext_dataset: None,
+            active_ext_tables: Vec::new(),
+            show_ds_modal: false,
+            ds_selected_id: None,
+            ds_status_msg: None,
+            ds_status_err: false,
+            ds_kind: DataSourceKind::Sqlite,
+            ds_name_edit: TextEdit::new("SQLite Database"),
+            ds_target_edit: TextEdit::new(""),
+            ds_db_edit: TextEdit::new(""),
+            ds_user_edit: TextEdit::new(""),
+            ds_pass_edit: TextEdit::new(""),
         }
     }
 
@@ -1864,9 +1914,9 @@ impl AppState {
 
     pub fn export_active_report_html(&mut self) {
         let Some(rep) = self.active_report().cloned() else { return };
-        let sheet = self.workbook.active();
-        let rendered = build_report_pages(&rep, sheet, &self.report_find_edit.text, 24);
-        let html = export_report_html(&rep, sheet, &rendered);
+        let virt = self.effective_report_sheet_owned();
+        let rendered = build_report_pages(&rep, &virt, &self.report_find_edit.text, 24);
+        let html = export_report_html(&rep, &virt, &rendered);
         let safe: String = rep
             .title
             .chars()
@@ -1878,6 +1928,302 @@ impl AppState {
                 Err(e) => self.status_toast = Some(format!("Export failed: {e}")),
             }
         }
+    }
+
+    // ── External Data Sources (SQLite, SQL Server, Postgres, MySQL, ODBC, REST) ──
+
+    pub fn effective_report_sheet_owned(&self) -> Sheet {
+        if let Some(ds) = &self.active_ext_dataset {
+            if ds.error.is_none() && !ds.columns.is_empty() {
+                return dataset_to_virtual_sheet(ds, self.workbook.active().id);
+            }
+        }
+        self.workbook.active().clone()
+    }
+
+    pub fn active_ds_name(&self) -> String {
+        if let Some(id) = self.active_data_source_id {
+            if let Some(cfg) = self.data_sources.iter().find(|d| d.id == id) {
+                return format!("{} ({})", cfg.name, cfg.kind.label());
+            }
+        }
+        format!("Sheet: {}", self.workbook.active().title)
+    }
+
+    pub fn open_data_sources_modal(&mut self) {
+        self.show_ds_modal = true;
+        self.ds_status_msg = None;
+        self.ds_status_err = false;
+        if let Some(id) = self.ds_selected_id.or(self.active_data_source_id).or_else(|| self.data_sources.first().map(|d| d.id)) {
+            self.load_ds_draft_from_id(id);
+        }
+    }
+
+    pub fn close_data_sources_modal(&mut self) {
+        self.show_ds_modal = false;
+    }
+
+    fn load_ds_draft_from_id(&mut self, id: u64) {
+        if let Some(cfg) = self.data_sources.iter().find(|d| d.id == id).cloned() {
+            let pw = self.ds_passwords.get(&id).cloned().unwrap_or_default();
+            self.ds_selected_id = Some(id);
+            self.ds_kind = cfg.kind;
+            self.ds_name_edit = TextEdit::new(cfg.name);
+            self.ds_target_edit = TextEdit::new(cfg.target);
+            self.ds_db_edit = TextEdit::new(cfg.database);
+            self.ds_user_edit = TextEdit::new(cfg.username);
+            self.ds_pass_edit = TextEdit::new(pw);
+        }
+    }
+
+    pub fn select_ds_profile(&mut self, id: u64) {
+        self.ds_status_msg = None;
+        self.ds_status_err = false;
+        self.load_ds_draft_from_id(id);
+    }
+
+    pub fn set_ds_draft_kind(&mut self, kind: DataSourceKind) {
+        self.ds_kind = kind;
+        self.ds_status_msg = None;
+        if self.ds_target_edit.text.trim().is_empty() {
+            let def = DataSourceConfig::default_new(0, kind);
+            self.ds_target_edit = TextEdit::new(def.target);
+        }
+        if self.ds_name_edit.text.trim().is_empty() {
+            self.ds_name_edit = TextEdit::new(format!("{} Source", kind.label()));
+        }
+    }
+
+    pub fn new_ds_profile(&mut self, kind: DataSourceKind) {
+        let next_id = self.data_sources.iter().map(|d| d.id).max().unwrap_or(0) + 1;
+        let cfg = DataSourceConfig::default_new(next_id, kind);
+        self.data_sources.push(cfg);
+        DataSourceConfig::save_all(&self.data_sources);
+        self.load_ds_draft_from_id(next_id);
+        self.ds_status_msg = Some(format!("Created new {} profile", kind.label()));
+        self.ds_status_err = false;
+    }
+
+    pub fn delete_selected_ds(&mut self) {
+        let Some(id) = self.ds_selected_id else { return };
+        self.data_sources.retain(|d| d.id != id);
+        self.ds_passwords.remove(&id);
+        if self.active_data_source_id == Some(id) {
+            self.active_data_source_id = None;
+            self.active_ext_dataset = None;
+            self.active_ext_tables.clear();
+        }
+        DataSourceConfig::save_all(&self.data_sources);
+        self.ds_selected_id = self.data_sources.first().map(|d| d.id);
+        if let Some(nid) = self.ds_selected_id {
+            self.load_ds_draft_from_id(nid);
+        }
+        self.ds_status_msg = Some("Connection removed".into());
+        self.ds_status_err = false;
+    }
+
+    fn current_ds_draft(&mut self) -> (DataSourceConfig, String) {
+        let id = self.ds_selected_id.unwrap_or_else(|| {
+            self.data_sources.iter().map(|d| d.id).max().unwrap_or(0) + 1
+        });
+        let cfg = DataSourceConfig {
+            id,
+            name: if self.ds_name_edit.text.trim().is_empty() {
+                format!("{} Source", self.ds_kind.label())
+            } else {
+                self.ds_name_edit.text.trim().to_string()
+            },
+            kind: self.ds_kind,
+            target: self.ds_target_edit.text.trim().to_string(),
+            database: self.ds_db_edit.text.trim().to_string(),
+            username: self.ds_user_edit.text.trim().to_string(),
+            trust_cert: true,
+            max_rows: 500,
+        };
+        let pw = self.ds_pass_edit.text.clone();
+        (cfg, pw)
+    }
+
+    pub fn save_ds_draft(&mut self) -> DataSourceConfig {
+        let (cfg, pw) = self.current_ds_draft();
+        let id = cfg.id;
+        if let Some(slot) = self.data_sources.iter_mut().find(|d| d.id == id) {
+            *slot = cfg.clone();
+        } else {
+            self.data_sources.push(cfg.clone());
+        }
+        self.ds_selected_id = Some(id);
+        self.ds_passwords.insert(id, pw);
+        DataSourceConfig::save_all(&self.data_sources);
+        cfg
+    }
+
+    pub fn pick_ds_file_dialog(&mut self) {
+        let (title, filter, mac) = match self.ds_kind {
+            DataSourceKind::Sqlite => (
+                "Select SQLite Database",
+                "SQLite (*.db;*.sqlite;*.sqlite3)\0*.db;*.sqlite;*.sqlite3\0All Files (*.*)\0*.*\0\0",
+                &["db", "sqlite", "sqlite3"][..],
+            ),
+            _ => (
+                "Select JSON or CSV File",
+                "Data Files (*.json;*.csv)\0*.json;*.csv\0All Files (*.*)\0*.*\0\0",
+                &["json", "csv"][..],
+            ),
+        };
+        if let Some(path) = Self::pick_file_dialog(title, filter, mac) {
+            self.ds_target_edit = TextEdit::new(path.to_string_lossy().into_owned());
+        }
+    }
+
+    pub fn test_ds_draft(&mut self) {
+        let cfg = self.save_ds_draft();
+        let pw = self.ds_passwords.get(&cfg.id).cloned().unwrap_or_default();
+        match ds_test_connection(&cfg, &pw, self.workbook.active()) {
+            Ok(msg) => {
+                self.ds_status_msg = Some(msg);
+                self.ds_status_err = false;
+            }
+            Err(e) => {
+                self.ds_status_msg = Some(e);
+                self.ds_status_err = true;
+            }
+        }
+    }
+
+    pub fn connect_and_bind_ds(&mut self) {
+        let cfg = self.save_ds_draft();
+        let pw = self.ds_passwords.get(&cfg.id).cloned().unwrap_or_default();
+        if cfg.kind == DataSourceKind::WorkbookSheet {
+            self.bind_active_sheet_to_report();
+            self.show_ds_modal = false;
+            return;
+        }
+        if cfg.kind == DataSourceKind::RestJsonCsv {
+            let ds = ds_run_query(&cfg, &pw, "", self.workbook.active());
+            if let Some(err) = ds.error {
+                self.ds_status_msg = Some(err);
+                self.ds_status_err = true;
+                return;
+            }
+            self.active_ext_tables = vec![SchemaTable {
+                name: cfg.name.clone(),
+                columns: ds.columns.clone(),
+            }];
+            self.active_data_source_id = Some(cfg.id);
+            self.active_ext_dataset = Some(ds);
+            self.show_ds_modal = false;
+            self.report_page_idx = 0;
+            self.status_toast = Some(format!("Connected report to {}", cfg.name));
+            return;
+        }
+        match ds_list_tables(&cfg, &pw, self.workbook.active()) {
+            Ok(tables) => {
+                let first_sql = tables.first().map(|t| {
+                    if cfg.kind == DataSourceKind::SqlServer {
+                        format!("SELECT TOP 200 * FROM {}", t.name)
+                    } else {
+                        format!("SELECT * FROM {} LIMIT 200", t.name)
+                    }
+                });
+                self.active_ext_tables = tables;
+                self.active_data_source_id = Some(cfg.id);
+                if let Some(sql) = first_sql {
+                    self.report_sql_edit = TextEdit::new(sql.clone());
+                    let ds = ds_run_query(&cfg, &pw, &sql, self.workbook.active());
+                    self.active_ext_dataset = if ds.error.is_none() { Some(ds) } else { None };
+                }
+                self.show_ds_modal = false;
+                self.report_mode = ReportMode::Sql;
+                self.status_toast = Some(format!("Connected {} ({} table(s))", cfg.name, self.active_ext_tables.len()));
+            }
+            Err(e) => {
+                self.ds_status_msg = Some(e);
+                self.ds_status_err = true;
+            }
+        }
+    }
+
+    pub fn bind_active_sheet_to_report(&mut self) {
+        self.active_data_source_id = None;
+        self.active_ext_dataset = None;
+        self.active_ext_tables.clear();
+        self.report_sql_edit = TextEdit::new(crate::syntax::default_sql_for_sheet(self.workbook.active()));
+        self.report_page_idx = 0;
+        self.status_toast = Some("Report bound to active sheet".into());
+    }
+
+    pub fn load_ds_table_to_report(&mut self, table_name: String) {
+        let Some(id) = self.active_data_source_id else { return };
+        let Some(cfg) = self.data_sources.iter().find(|d| d.id == id).cloned() else { return };
+        let pw = self.ds_passwords.get(&id).cloned().unwrap_or_default();
+        let sql = if cfg.kind == DataSourceKind::SqlServer {
+            format!("SELECT TOP 200 * FROM {table_name}")
+        } else {
+            format!("SELECT * FROM {table_name} LIMIT 200")
+        };
+        self.report_sql_edit = TextEdit::new(sql.clone());
+        let mut ds = ds_run_query(&cfg, &pw, &sql, self.workbook.active());
+        ds.table_name = table_name.clone();
+        if let Some(err) = ds.error {
+            self.status_toast = Some(err);
+        } else {
+            let n = ds.rows.len();
+            self.active_ext_dataset = Some(ds);
+            self.report_page_idx = 0;
+            self.status_toast = Some(format!("Loaded {n} row(s) from {table_name}"));
+        }
+    }
+
+    pub fn run_report_sql_query(&mut self) {
+        let sql = self.report_sql_edit.text.clone();
+        let Some(id) = self.active_data_source_id else {
+            let res = crate::syntax::execute_sql_query(&sql, self.workbook.active());
+            self.status_toast = Some(res.error.unwrap_or(res.message));
+            return;
+        };
+        let Some(cfg) = self.data_sources.iter().find(|d| d.id == id).cloned() else { return };
+        let pw = self.ds_passwords.get(&id).cloned().unwrap_or_default();
+        let ds = ds_run_query(&cfg, &pw, &sql, self.workbook.active());
+        if let Some(err) = ds.error {
+            self.status_toast = Some(err);
+        } else {
+            self.status_toast = Some(ds.message.clone());
+            self.active_ext_dataset = Some(ds);
+            self.report_page_idx = 0;
+        }
+    }
+
+    pub fn import_ext_dataset_to_sheet(&mut self) {
+        let ds = if let Some(ds) = self.active_ext_dataset.clone() {
+            ds
+        } else {
+            let res = crate::syntax::execute_sql_query(&self.report_sql_edit.text, self.workbook.active());
+            if res.error.is_some() || res.columns.is_empty() {
+                self.status_toast = Some("Run a valid query first".into());
+                return;
+            }
+            ExternalDataset {
+                source_name: format!("{} Query", self.workbook.active().title),
+                table_name: String::new(),
+                columns: res.columns,
+                rows: res.rows,
+                message: res.message,
+                error: None,
+            }
+        };
+        let new_id = self.workbook.next_id;
+        self.workbook.next_id += 1;
+        let sheet = dataset_to_virtual_sheet(&ds, new_id);
+        let title = sheet.title.clone();
+        self.workbook.sheets.insert(0, sheet);
+        self.workbook.active_id = new_id;
+        self.show_report_writer = false;
+        self.active = CellPos::new(0, 0);
+        self.sel_end = CellPos::new(0, 0);
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(format!("Imported query to new sheet \"{title}\""));
     }
 
     pub fn import_crystal_rpt_dialog(&mut self) {

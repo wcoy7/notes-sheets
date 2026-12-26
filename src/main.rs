@@ -1,6 +1,7 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+mod datasource;
 mod excel;
 mod formula;
 mod icons;
@@ -160,6 +161,10 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     match &ev.key {
         Key::Escape => {
+            if s.show_ds_modal {
+                s.close_data_sources_modal();
+                return true;
+            }
             if s.show_report_writer {
                 s.close_report_writer();
                 return true;
@@ -546,6 +551,13 @@ fn scene_report_sql(s: &mut AppState) {
     s.report_mode = crate::state::ReportMode::Sql;
 }
 
+fn scene_data_sources(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.open_report_writer();
+    s.open_data_sources_modal();
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -590,6 +602,7 @@ fn main() {
             ("report-statement", scene_report_statement),
             ("report-design", scene_report_design),
             ("report-sql", scene_report_sql),
+            ("data-sources", scene_data_sources),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

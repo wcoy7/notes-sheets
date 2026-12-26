@@ -46,48 +46,41 @@ pub fn report_writer_overlay(s: &AppState) -> El {
     };
 
     // 1) Top Studio Toolbar
-    let toolbar = row()
-        .key("rw-toolbar")
-        .w_full()
-        .h(46.0)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .justify_between()
-        .fill(accent)
+    let mut toolbar_left = row().gap(8.0).items_center();
+    if cfg!(target_os = "macos") {
+        // Leave space for the native macOS window traffic lights
+        toolbar_left = toolbar_left.child(el().w(64.0).h(1.0));
+    }
+    toolbar_left = toolbar_left
         .child(
             row()
-                .gap(8.0)
+                .key("rw-back")
+                .h(28.0)
+                .px(9.0)
+                .gap(4.0)
                 .items_center()
+                .radius(6.0)
+                .fill(Color::srgba_u8(255, 255, 255, 0x26))
+                .hover(Color::srgba_u8(255, 255, 255, 0x3D))
+                .on_press(|s: &mut AppState| s.close_report_writer())
+                .child(icon(&icons::CHEVRON_LEFT, 12.0).color(Color::srgb(0xFFFFFF)))
                 .child(
-                    row()
-                        .key("rw-back")
-                        .h(28.0)
-                        .px(9.0)
-                        .gap(4.0)
-                        .items_center()
-                        .radius(6.0)
-                        .fill(Color::srgba_u8(255, 255, 255, 0x26))
-                        .hover(Color::srgba_u8(255, 255, 255, 0x3D))
-                        .on_press(|s: &mut AppState| s.close_report_writer())
-                        .child(icon(&icons::CHEVRON_LEFT, 12.0).color(Color::srgb(0xFFFFFF)))
-                        .child(
-                            text("Sheet")
-                                .font(ui_style(11.4, 600.0, false, false))
-                                .color(Color::srgb(0xFFFFFF)),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(2.0)
-                        .padding(2.0)
-                        .radius(6.0)
-                        .fill(Color::srgba_u8(0, 0, 0, 0x22))
-                        .child(mode_pill("rw-mode-design", "Design", s.report_mode == ReportMode::Design)
-                            .on_press(|s: &mut AppState| s.report_mode = ReportMode::Design))
-                        .child(mode_pill("rw-mode-preview", "Preview", s.report_mode == ReportMode::Preview)
-                            .on_press(|s: &mut AppState| s.report_mode = ReportMode::Preview))
-                        .child(mode_pill("rw-mode-sql", "SQL", s.report_mode == ReportMode::Sql)
+                    text("Sheet")
+                        .font(ui_style(11.4, 600.0, false, false))
+                        .color(Color::srgb(0xFFFFFF)),
+                ),
+        )
+        .child(
+            row()
+                .gap(2.0)
+                .padding(2.0)
+                .radius(6.0)
+                .fill(Color::srgba_u8(0, 0, 0, 0x22))
+                .child(mode_pill("rw-mode-design", "Design", s.report_mode == ReportMode::Design)
+                    .on_press(|s: &mut AppState| s.report_mode = ReportMode::Design))
+                .child(mode_pill("rw-mode-preview", "Preview", s.report_mode == ReportMode::Preview)
+                    .on_press(|s: &mut AppState| s.report_mode = ReportMode::Preview))
+                .child(mode_pill("rw-mode-sql", "SQL", s.report_mode == ReportMode::Sql)
                             .on_press(|s: &mut AppState| {
                                 if s.report_sql_edit.text.trim().is_empty() {
                                     let q = crate::syntax::default_sql_for_sheet(s.workbook.active());
@@ -125,8 +118,18 @@ pub fn report_writer_overlay(s: &AppState) -> El {
                                         .color(if active { accent } else { Color::srgb(0xFFFFFF) }),
                                 )
                         })),
-                ),
-        )
+                );
+
+    let toolbar = row()
+        .key("rw-toolbar")
+        .w_full()
+        .h(46.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .justify_between()
+        .fill(accent)
+        .child(toolbar_left)
         .child(
             row()
                 .gap(5.0)

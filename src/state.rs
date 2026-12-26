@@ -243,6 +243,8 @@ pub enum PopoverKind {
     ColumnChooser,
     SummaryMenu,
     PageSetupMenu,
+    NewMenu,
+    NewSidebarMenu,
 }
 
 pub struct AppState {
@@ -1725,6 +1727,41 @@ impl AppState {
 
     pub fn close_report_writer(&mut self) {
         self.show_report_writer = false;
+    }
+
+    pub fn new_report(&mut self) {
+        if self.editing_cell {
+            self.commit_formula_edit();
+        }
+        self.sync_title_to_model();
+        self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_print_preview = false;
+        let next_id = self
+            .workbook
+            .active()
+            .reports
+            .iter()
+            .map(|r| r.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut rep = create_report_from_template(next_id, ReportTemplateKind::IncomeStatement, self.workbook.active());
+        if next_id > 1 {
+            rep.title = format!("Report {next_id}");
+        }
+        self.workbook.active_mut().reports.push(rep);
+        self.active_report_idx = self.workbook.active().reports.len().saturating_sub(1);
+        if self.report_sql_edit.text.trim().is_empty() {
+            let def_sql = crate::syntax::default_sql_for_sheet(self.workbook.active());
+            self.report_sql_edit = TextEdit::new(def_sql);
+        }
+        self.report_page_idx = 0;
+        self.report_sel_band = Some(1);
+        self.report_sel_ctrl = None;
+        self.report_mode = ReportMode::Design;
+        self.show_report_writer = true;
+        self.persist();
     }
 
     pub fn active_report(&self) -> Option<&ReportDef> {

@@ -245,8 +245,8 @@ fn sidebar(s: &AppState) -> El {
                         .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_new_folder_modal(tx))
                 )
                 .child(
-                    chrome_icon_btn("btn-new-sheet", &icons::COMPOSE, 15.0, true, "New sheet")
-                        .on_press(|s: &mut AppState| s.new_sheet())
+                    chrome_icon_btn("btn-new-sheet", &icons::COMPOSE, 15.0, true, "New spreadsheet or report")
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewSidebarMenu))
                 )
         );
 
@@ -685,8 +685,8 @@ fn qat_bar(s: &AppState) -> El {
                     .on_press(|s: &mut AppState| s.sidebar_open = true)
             )
             .child(
-                chrome_icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 15.0, true, "New sheet")
-                    .on_press(|s: &mut AppState| s.new_sheet())
+                chrome_icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 15.0, true, "New spreadsheet or report")
+                    .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewSidebarMenu))
             )
             .child(el().w(1.0).h(16.0).mx(4.0).fill(c_chrome_hover()));
     }
@@ -1365,10 +1365,6 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .child(
                     ribbon_large_btn("rb-tog-charts", &icons::CHART_UP, "Show/Hide", s.show_charts)
                         .on_press(|s: &mut AppState| s.toggle_charts())
-                )
-                .child(
-                    ribbon_large_btn("rb-ins-report", &icons::PRINT, "Report", s.show_report_writer)
-                        .on_press(|s: &mut AppState| s.open_report_writer())
                 ),
         ),
         "insert-sheets" => ribbon_group(
@@ -1377,8 +1373,8 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .gap(4.0)
                 .items_center()
                 .child(
-                    ribbon_large_btn("rb-new-sheet", &icons::COMPOSE, "New Sheet", false)
-                        .on_press(|s: &mut AppState| s.new_sheet())
+                    ribbon_large_btn("rb-new-sheet", &icons::COMPOSE, "New", matches!(s.popover, PopoverKind::NewMenu))
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewMenu))
                 )
                 .child(
                     ribbon_large_btn("rb-from-tpl", &icons::TEMPLATES, "Templates", false)
@@ -1505,8 +1501,8 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .gap(4.0)
                 .items_center()
                 .child(
-                    ribbon_large_btn("rb-file-new", &icons::COMPOSE, "New Sheet", false)
-                        .on_press(|s: &mut AppState| s.new_sheet())
+                    ribbon_large_btn("rb-file-new", &icons::COMPOSE, "New", matches!(s.popover, PopoverKind::NewMenu))
+                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewMenu))
                 )
                 .child(
                     ribbon_large_btn("rb-file-save", &icons::SAVE, "Save", false)
@@ -4261,8 +4257,52 @@ fn popover_overlay(s: &AppState) -> El {
             }
             m
         }
+        PopoverKind::NewMenu | PopoverKind::NewSidebarMenu => {
+            menu_card("new-item-menu", 196.0)
+                .child(
+                    el()
+                        .px(10.0)
+                        .py(4.0)
+                        .child(
+                            text("New")
+                                .font(ui_style(10.6, 600.0, false, false))
+                                .color(c_text_muted())
+                        )
+                )
+                .child(
+                    ribbon_mode_menu_item("new-opt-sheet", &icons::COMPOSE, "Spreadsheet", false)
+                        .on_press(|s: &mut AppState| s.new_sheet())
+                )
+                .child(
+                    ribbon_mode_menu_item("new-opt-report", &icons::PRINT, "Report", false)
+                        .on_press(|s: &mut AppState| s.new_report())
+                )
+        }
         PopoverKind::None => el(),
     };
+
+    if s.popover == PopoverKind::NewSidebarMenu {
+        let left_x = if s.sidebar_open {
+            (SIDEBAR_WIDTH - 204.0).max(8.0)
+        } else {
+            96.0
+        };
+        return el()
+            .key("popover-backdrop")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .on_press(|s: &mut AppState| s.popover = PopoverKind::None)
+            .child(
+                row()
+                    .w_full()
+                    .items_start()
+                    .justify_start()
+                    .pt(QAT_H + 2.0)
+                    .pl(left_x)
+                    .child(menu)
+            );
+    }
 
     if s.popover == PopoverKind::SyncMenu {
         return el()
@@ -4401,6 +4441,7 @@ fn popover_overlay(s: &AppState) -> El {
                 PopoverKind::CondFormatMenu => sb_off + 490.0,
                 PopoverKind::ColumnChooser => sb_off + 470.0,
                 PopoverKind::PageSetupMenu => sb_off + 430.0,
+                PopoverKind::NewMenu => sb_off + 190.0,
                 PopoverKind::SummaryMenu => {
                     let sheet = s.workbook.active();
                     let cx: f32 = sheet
@@ -6755,6 +6796,9 @@ fn backstage_view(s: &AppState) -> El {
                                 .child(bs_action_btn("bs-new", "New Sheet", true).on_press(|s: &mut AppState| {
                                     s.new_sheet();
                                     s.close_backstage();
+                                }))
+                                .child(bs_action_btn("bs-new-report", "New Report", false).on_press(|s: &mut AppState| {
+                                    s.new_report();
                                 }))
                                 .child(bs_action_btn("bs-save", "Save Workbook", false).on_press(|s: &mut AppState| s.save_now()))
                                 .child(bs_action_btn("bs-dup", "Duplicate Active", false).on_press(|s: &mut AppState| {

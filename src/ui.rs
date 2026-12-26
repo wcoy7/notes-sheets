@@ -20,8 +20,29 @@ fn cur_skin() -> ThemeSkin {
     ACTIVE_SKIN.with(|c| c.get())
 }
 
+/// The live Omarchy palette while the Omarchy skin is active.
+fn omarchy() -> Option<crate::platform::OmarchyPalette> {
+    if cur_skin() == ThemeSkin::Omarchy { crate::platform::omarchy_palette() } else { None }
+}
+
 fn is_dark() -> bool {
-    cur_skin() == ThemeSkin::Dark
+    match cur_skin() {
+        ThemeSkin::Dark => true,
+        ThemeSkin::Omarchy => omarchy().is_none_or(|p| p.dark),
+        _ => false,
+    }
+}
+
+/// Picks the Omarchy-derived colour when that skin is active, else the built-in dark/light pair.
+fn themed(dark: u32, light: u32, from_omarchy: impl Fn(&crate::platform::OmarchyPalette) -> u32) -> Color {
+    if let Some(p) = omarchy() {
+        return Color::srgb(from_omarchy(&p));
+    }
+    Color::srgb(if is_dark() { dark } else { light })
+}
+
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    crate::platform::mix(a, b, t)
 }
 
 fn skin_accent_rgb() -> u32 {
@@ -31,6 +52,7 @@ fn skin_accent_rgb() -> u32 {
         ThemeSkin::Slate => 0x3B4D5E,
         ThemeSkin::Plum => 0x6E3A6D,
         ThemeSkin::Dark => 0x3EA66B,
+        ThemeSkin::Omarchy => omarchy().map_or(0x3EA66B, |p| p.accent),
     }
 }
 
@@ -41,6 +63,7 @@ fn skin_accent_dark_rgb() -> u32 {
         ThemeSkin::Slate => 0x2D3C4A,
         ThemeSkin::Plum => 0x562C55,
         ThemeSkin::Dark => 0x2E8553,
+        ThemeSkin::Omarchy => omarchy().map_or(0x2E8553, |p| mix(p.accent, 0x000000, 0.2)),
     }
 }
 
@@ -51,6 +74,7 @@ fn skin_pill_rgb() -> u32 {
         ThemeSkin::Slate => 0xE0E6EC,
         ThemeSkin::Plum => 0xEFE0EE,
         ThemeSkin::Dark => 0x263B2F,
+        ThemeSkin::Omarchy => omarchy().map_or(0x263B2F, |p| mix(p.background, p.accent, if p.dark { 0.24 } else { 0.18 })),
     }
 }
 
@@ -61,43 +85,51 @@ fn skin_accent_text_rgb() -> u32 {
         ThemeSkin::Slate => 0x2D3C4A,
         ThemeSkin::Plum => 0x5E2E5D,
         ThemeSkin::Dark => 0x7EDBA4,
+        ThemeSkin::Omarchy => omarchy().map_or(0x7EDBA4, |p| {
+            if p.dark { mix(p.accent, 0xFFFFFF, 0.25) } else { mix(p.accent, 0x000000, 0.25) }
+        }),
     }
 }
 
 // Live-themed palette (driven by ACTIVE_SKIN set on every render pass)
-fn c_sidebar_bg() -> Color { if is_dark() { Color::srgb(0x232625) } else { Color::srgb(0xF3F4F2) } }
+fn c_sidebar_bg() -> Color { themed(0x232625, 0xF3F4F2, |p| p.dark_background) }
 fn c_sidebar_selected() -> Color { Color::srgb(skin_pill_rgb()) }
-fn c_search_bg() -> Color { if is_dark() { Color::srgb(0x2E3230) } else { Color::srgb(0xE6E8E5) } }
-fn c_canvas_bg() -> Color { if is_dark() { Color::srgb(0x1B1E1D) } else { Color::srgb(0xFFFFFF) } }
-fn c_border() -> Color { if is_dark() { Color::srgb(0x343937) } else { Color::srgb(0xE5E7E4) } }
-fn c_grid_line() -> Color { if is_dark() { Color::srgb(0x2C312F) } else { Color::srgb(0xE8EAE7) } }
-fn c_header_bg() -> Color { if is_dark() { Color::srgb(0x262A28) } else { Color::srgb(0xF7F8F6) } }
+fn c_search_bg() -> Color { themed(0x2E3230, 0xE6E8E5, |p| p.lighter_background) }
+fn c_canvas_bg() -> Color { themed(0x1B1E1D, 0xFFFFFF, |p| p.background) }
+fn c_border() -> Color { themed(0x343937, 0xE5E7E4, |p| mix(p.background, p.foreground, 0.14)) }
+fn c_grid_line() -> Color { themed(0x2C312F, 0xE8EAE7, |p| mix(p.background, p.foreground, 0.09)) }
+fn c_header_bg() -> Color { themed(0x262A28, 0xF7F8F6, |p| mix(p.background, p.foreground, 0.05)) }
 fn c_header_active_bg() -> Color { Color::srgb(skin_pill_rgb()) }
 fn c_accent() -> Color { Color::srgb(skin_accent_rgb()) }
 fn c_accent_dark() -> Color { Color::srgb(skin_accent_dark_rgb()) }
 fn c_accent_text() -> Color { Color::srgb(skin_accent_text_rgb()) }
 fn c_accent_pill() -> Color { Color::srgb(skin_pill_rgb()) }
-fn c_ribbon_bg() -> Color { if is_dark() { Color::srgb(0x252927) } else { Color::srgb(0xF5F6F4) } }
-fn c_ribbon_divider() -> Color { if is_dark() { Color::srgb(0x3A3F3D) } else { Color::srgb(0xD8DCD6) } }
+fn c_ribbon_bg() -> Color { themed(0x252927, 0xF5F6F4, |p| p.dark_background) }
+fn c_ribbon_divider() -> Color { themed(0x3A3F3D, 0xD8DCD6, |p| mix(p.dark_background, p.foreground, 0.16)) }
 fn c_ribbon_hover() -> Color { if is_dark() { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10) } else { Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x14) } }
-fn c_chrome_bg() -> Color { if is_dark() { Color::srgb(0x181B1A) } else { c_accent() } }
+fn c_chrome_bg() -> Color {
+    if let Some(p) = omarchy() {
+        return Color::srgb(if p.dark { p.darker_background } else { mix(p.accent, 0x000000, 0.1) });
+    }
+    if is_dark() { Color::srgb(0x181B1A) } else { c_accent() }
+}
 fn c_chrome_hover() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C) }
 fn c_chrome_text() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xF2) }
 fn c_chrome_muted() -> Color { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xBA) }
-fn c_status_bg() -> Color { if is_dark() { Color::srgb(0x212423) } else { Color::srgb(0xF2F3F1) } }
-fn c_zebra_bg() -> Color { if is_dark() { Color::srgb(0x202422) } else { Color::srgb(0xF7F8F6) } }
+fn c_status_bg() -> Color { themed(0x212423, 0xF2F3F1, |p| p.dark_background) }
+fn c_zebra_bg() -> Color { themed(0x202422, 0xF7F8F6, |p| mix(p.background, p.foreground, 0.03)) }
 fn c_selection_wash() -> Color {
     let rgb = skin_accent_rgb();
     Color::srgba_u8(((rgb >> 16) & 0xFF) as u8, ((rgb >> 8) & 0xFF) as u8, (rgb & 0xFF) as u8, 0x24)
 }
 fn c_ref_highlight() -> Color { Color::srgb(0x3B82F6) }
-fn c_text_primary() -> Color { if is_dark() { Color::srgb(0xE8ECE9) } else { Color::srgb(0x1B1F1C) } }
-fn c_text_secondary() -> Color { if is_dark() { Color::srgb(0xB4BCB6) } else { Color::srgb(0x4E5550) } }
-fn c_text_muted() -> Color { if is_dark() { Color::srgb(0x88928C) } else { Color::srgb(0x747C76) } }
-fn c_toolbar_icon() -> Color { if is_dark() { Color::srgb(0xCDD4CF) } else { Color::srgb(0x444B46) } }
+fn c_text_primary() -> Color { themed(0xE8ECE9, 0x1B1F1C, |p| p.foreground) }
+fn c_text_secondary() -> Color { themed(0xB4BCB6, 0x4E5550, |p| mix(p.foreground, p.background, 0.25)) }
+fn c_text_muted() -> Color { themed(0x88928C, 0x747C76, |p| p.muted) }
+fn c_toolbar_icon() -> Color { themed(0xCDD4CF, 0x444B46, |p| mix(p.foreground, p.background, 0.15)) }
 fn c_hover() -> Color { if is_dark() { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E) } else { Color::srgba_u8(0x00, 0x00, 0x00, 0x0A) } }
 fn c_popover_border() -> Color { if is_dark() { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A) } else { Color::srgba_u8(0x00, 0x00, 0x00, 0x18) } }
-fn c_error_text() -> Color { if is_dark() { Color::srgb(0xF87171) } else { Color::srgb(0xB42318) } }
+fn c_error_text() -> Color { themed(0xF87171, 0xB42318, |p| p.red) }
 
 fn ui_style(size: f32, weight: f32, italic: bool, tnum: bool) -> TextStyle {
     TextStyle {
@@ -4163,7 +4195,7 @@ fn popover_overlay(s: &AppState) -> El {
                             .color(c_text_muted()),
                     ),
                 );
-            for &skin in ThemeSkin::ALL {
+            for skin in ThemeSkin::available() {
                 let active = s.theme_skin == skin;
                 m = m.child(
                     row()
@@ -6910,7 +6942,7 @@ fn backstage_view(s: &AppState) -> El {
         }
         BackstageSection::Options => {
             let mut skins = row().gap(8.0);
-            for &skin in ThemeSkin::ALL {
+            for skin in ThemeSkin::available() {
                 let active = s.theme_skin == skin;
                 skins = skins.child(
                     row()

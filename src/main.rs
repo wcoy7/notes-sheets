@@ -8,6 +8,7 @@ mod icons;
 mod model;
 mod numbers;
 mod page_setup;
+mod platform;
 mod qfx;
 mod report;
 mod report_ui;
@@ -561,6 +562,10 @@ fn scene_data_sources(s: &mut AppState) {
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
+    // Wayland app_id / X11 WM_CLASS: matches packaging/linux/notes-sheets.desktop so Hyprland
+    // and the Omarchy launcher pair the window with its launcher entry and icon.
+    #[cfg(target_os = "linux")]
+    rune::set_app_id("notes-sheets");
     rune::prewarm_gpu();
     rune::run(AppSpec::<AppState> {
         min_size: Some((760.0, 480.0)),
@@ -604,8 +609,14 @@ fn main() {
             ("report-sql", scene_report_sql),
             ("data-sources", scene_data_sources),
         ],
-        setup: Some(|s, waker| s.start_sync(waker)),
-        poll: Some(|s, _t, _tx| s.poll_sync()),
+        setup: Some(|s, waker| {
+            platform::watch_omarchy_theme(waker.clone());
+            s.start_sync(waker);
+        }),
+        poll: Some(|s, _t, _tx| {
+            let theme_changed = platform::take_omarchy_theme_changed();
+            s.poll_sync() | theme_changed
+        }),
         on_key: Some(handle_key),
         ..AppSpec::new("Notes Sheets", (1080.0, 700.0), AppState::default, ui::view)
     });

@@ -10,6 +10,8 @@ pub enum ThemeSkin {
     Slate,
     Plum,
     Dark,
+    /// Follows the live Omarchy desktop theme (`omarchy theme set …`).
+    Omarchy,
 }
 
 impl ThemeSkin {
@@ -19,7 +21,23 @@ impl ThemeSkin {
         ThemeSkin::Slate,
         ThemeSkin::Plum,
         ThemeSkin::Dark,
+        ThemeSkin::Omarchy,
     ];
+
+    /// Skins offered on this machine: `Omarchy` only shows up on an Omarchy desktop.
+    pub fn available() -> Vec<ThemeSkin> {
+        let omarchy = crate::platform::omarchy_present();
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|s| *s != ThemeSkin::Omarchy || omarchy)
+            .collect()
+    }
+
+    /// First-run skin: follow the desktop on Omarchy, Sage everywhere else.
+    pub fn platform_default() -> ThemeSkin {
+        if crate::platform::omarchy_present() { ThemeSkin::Omarchy } else { ThemeSkin::Sage }
+    }
 
     pub fn label(&self) -> &'static str {
         match self {
@@ -28,6 +46,7 @@ impl ThemeSkin {
             ThemeSkin::Slate => "Slate",
             ThemeSkin::Plum => "Plum",
             ThemeSkin::Dark => "Dark",
+            ThemeSkin::Omarchy => "Omarchy",
         }
     }
 
@@ -38,17 +57,14 @@ impl ThemeSkin {
             ThemeSkin::Slate => 0x3B4D5E,
             ThemeSkin::Plum => 0x6E3A6D,
             ThemeSkin::Dark => 0x1E2120,
+            ThemeSkin::Omarchy => crate::platform::omarchy_palette().map_or(0x7AA2F7, |p| p.accent),
         }
     }
 
     pub fn next(&self) -> ThemeSkin {
-        match self {
-            ThemeSkin::Sage => ThemeSkin::Blue,
-            ThemeSkin::Blue => ThemeSkin::Slate,
-            ThemeSkin::Slate => ThemeSkin::Plum,
-            ThemeSkin::Plum => ThemeSkin::Dark,
-            ThemeSkin::Dark => ThemeSkin::Sage,
-        }
+        let skins = Self::available();
+        let i = skins.iter().position(|s| s == self).unwrap_or(0);
+        skins[(i + 1) % skins.len()]
     }
 }
 

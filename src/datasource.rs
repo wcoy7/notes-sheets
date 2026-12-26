@@ -110,6 +110,8 @@ impl DataSourceConfig {
             std::env::var_os("APPDATA")
                 .or_else(|| std::env::var_os("USERPROFILE"))
                 .map(PathBuf::from)
+        } else if cfg!(target_os = "linux") {
+            crate::platform::config_home()
         } else {
             std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))
         }?;
@@ -730,6 +732,7 @@ fn mssql_run_query(cfg: &DataSourceConfig, password: &str, sql: &str, max_rows: 
 
 // ── 5) Windows ODBC (Oracle, Access, DB2, Snowflake, SAP, etc.) ──────────────
 
+#[cfg_attr(not(feature = "odbc"), allow(dead_code))]
 fn odbc_conn_string(cfg: &DataSourceConfig, password: &str) -> String {
     let mut cs = cfg.target.trim().to_string();
     if !cfg.username.is_empty() && !cs.to_ascii_uppercase().contains("UID=") {
@@ -743,6 +746,20 @@ fn odbc_conn_string(cfg: &DataSourceConfig, password: &str) -> String {
     cs
 }
 
+#[cfg(not(feature = "odbc"))]
+const ODBC_DISABLED: &str = "ODBC support isn't in this build. Install unixODBC (omarchy pkg add unixodbc) and rebuild with the `odbc` feature.";
+
+#[cfg(not(feature = "odbc"))]
+fn odbc_list_tables(_cfg: &DataSourceConfig, _password: &str) -> Result<Vec<SchemaTable>, String> {
+    Err(ODBC_DISABLED.into())
+}
+
+#[cfg(not(feature = "odbc"))]
+fn odbc_run_query(cfg: &DataSourceConfig, _password: &str, _sql: &str, _max_rows: usize) -> ExternalDataset {
+    ExternalDataset::err(&cfg.name, ODBC_DISABLED)
+}
+
+#[cfg(feature = "odbc")]
 fn odbc_list_tables(cfg: &DataSourceConfig, password: &str) -> Result<Vec<SchemaTable>, String> {
     use odbc_api::{ConnectionOptions, Environment};
     let env = Environment::new().map_err(|e| format!("ODBC init failed: {e}"))?;
@@ -770,6 +787,7 @@ fn odbc_list_tables(cfg: &DataSourceConfig, password: &str) -> Result<Vec<Schema
     Ok(out)
 }
 
+#[cfg(feature = "odbc")]
 fn odbc_run_query(cfg: &DataSourceConfig, password: &str, sql: &str, max_rows: usize) -> ExternalDataset {
     use odbc_api::{ConnectionOptions, Cursor, Environment, ResultSetMetadata, buffers::TextRowSet};
     let env = match Environment::new() {

@@ -130,21 +130,40 @@ impl Default for UiPrefs {
             zoom: 1.0,
             zebra_striping: true,
             grid_lines: GridLinesMode::Both,
-            theme_skin: ThemeSkin::Sage,
+            theme_skin: ThemeSkin::platform_default(),
             ribbon_config: RibbonConfig::default(),
         }
     }
 }
 
 impl UiPrefs {
+    /// On Linux UI settings live with the other settings in `$XDG_CONFIG_HOME/notes-sheets/`;
+    /// elsewhere they sit next to the workbook.
     pub fn storage_path() -> Option<PathBuf> {
+        #[cfg(target_os = "linux")]
+        {
+            Some(crate::platform::config_home()?.join("notes-sheets").join("prefs.json"))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Self::legacy_storage_path()
+        }
+    }
+
+    fn legacy_storage_path() -> Option<PathBuf> {
         Workbook::storage_path().and_then(|p| p.parent().map(|d| d.join("prefs.json")))
     }
 
     pub fn load() -> Self {
-        let Some(path) = Self::storage_path() else {
+        let Some(mut path) = Self::storage_path() else {
             return Self::default();
         };
+        if !path.exists() {
+            // Pick up prefs saved by older builds next to the workbook.
+            if let Some(legacy) = Self::legacy_storage_path().filter(|p| p.exists()) {
+                path = legacy;
+            }
+        }
         let Ok(data) = std::fs::read_to_string(path) else {
             return Self::default();
         };
@@ -1920,13 +1939,7 @@ impl AppState {
     }
 
     fn export_downloads_path(&self, filename: &str) -> Option<PathBuf> {
-        let home = if cfg!(target_os = "windows") {
-            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
-        } else {
-            std::env::var_os("HOME")
-        }?;
-        let mut dir = PathBuf::from(home);
-        dir.push("Downloads");
+        let mut dir = downloads_dir()?;
         if !dir.exists() {
             dir.pop();
         }
@@ -2311,14 +2324,7 @@ impl AppState {
             .chars()
             .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
             .collect();
-        let home = if cfg!(target_os = "windows") {
-            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
-        } else {
-            std::env::var_os("HOME")
-        };
-        if let Some(home) = home {
-            let mut dir = PathBuf::from(home);
-            dir.push("Downloads");
+        if let Some(mut dir) = downloads_dir() {
             if !dir.exists() {
                 dir.pop();
             }
@@ -2795,21 +2801,43 @@ impl AppState {
                     ])
                     .output()
             }
-            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            #[cfg(target_os = "linux")]
             {
-                Err(std::io::Error::new(
+                match crate::platform::pick_file(
+                    "Import CSV File",
+                    "CSV Files (*.csv)|*.csv|Text Files (*.txt;*.tsv)|*.txt;*.tsv|All Files (*.*)|*.*",
+                ) {
+                    Ok(picked) => Ok(picked),
+                    Err(e) => Err(std::io::Error::other(e)),
+                }
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+            {
+                Err::<Option<PathBuf>, _>(std::io::Error::new(
                     std::io::ErrorKind::Unsupported,
                     "File dialog not implemented on this OS",
                 ))
             }
         };
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let path_str = match output {
+            Ok(Some(p)) => p.to_string_lossy().into_owned(),
+            Ok(None) => return,
+            Err(e) => {
+                self.status_toast = Some(format!("Could not open file picker: {e}"));
+                return;
+            }
+        };
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let Ok(out) = output else {
             self.status_toast = Some("Could not open file picker".into());
             return;
         };
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         if !out.status.success() {
             return;
         }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if path_str.is_empty() {
             return;
@@ -3957,6 +3985,13 @@ impl AppState {
     }
 
     fn pick_file_dialog(title: &str, win_filter: &str, mac_types: &[&str]) -> Option<PathBuf> {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = mac_types;
+            crate::platform::pick_file(title, win_filter).ok().flatten()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
         let output = {
             #[cfg(target_os = "windows")]
             {
@@ -4014,6 +4049,7 @@ impl AppState {
             return None;
         }
         Some(PathBuf::from(path_str))
+        }
     }
 
     fn insert_imported_sheets(&mut self, mut sheets: Vec<Sheet>, source_name: &str) {
@@ -4253,13 +4289,7 @@ impl AppState {
             .chars()
             .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
             .collect();
-        let home = if cfg!(target_os = "windows") {
-            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
-        } else {
-            std::env::var_os("HOME")
-        };
-        if let Some(home) = home {
-            let dir = std::path::PathBuf::from(home).join("Downloads");
+        if let Some(dir) = downloads_dir() {
             let _ = std::fs::create_dir_all(&dir);
             let path = dir.join(format!("{safe_name}.csv"));
             match std::fs::write(&path, csv) {
@@ -4279,6 +4309,23 @@ impl AppState {
             return extract_refs(&self.formula_edit.text);
         }
         Vec::new()
+    }
+}
+
+/// The user's Downloads folder (XDG user-dirs aware on Linux).
+fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::downloads_dir()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let home = if cfg!(target_os = "windows") {
+            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        } else {
+            std::env::var_os("HOME")
+        }?;
+        Some(PathBuf::from(home).join("Downloads"))
     }
 }
 
@@ -4322,8 +4369,7 @@ fn write_os_clipboard(text: &str) -> bool {
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = text;
-        false
+        crate::platform::clipboard_write(text)
     }
 }
 
@@ -4358,7 +4404,7 @@ fn read_os_clipboard() -> Option<String> {
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        None
+        crate::platform::clipboard_read()
     }
 }
 

@@ -525,6 +525,14 @@ pub fn drives() -> Vec<(String, PathBuf)> {
     {
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
             push_unique("Dropbox".into(), home.join("Dropbox"));
+            push_unique("Nextcloud".into(), home.join("Nextcloud"));
+            push_unique("Syncthing".into(), home.join("Sync"));
+            push_unique("pCloud".into(), home.join("pCloudDrive"));
+            push_unique("MEGA".into(), home.join("MEGA"));
+            push_unique("OneDrive".into(), home.join("OneDrive"));
+            push_unique("Google Drive".into(), home.join("Google Drive"));
+            push_unique("Google Drive".into(), home.join("GoogleDrive"));
+            push_unique("Proton Drive".into(), home.join("Proton Drive"));
         }
     }
 
@@ -546,6 +554,9 @@ pub fn place_label(dir: &Path) -> String {
     }
     if lower_joined.contains("dropbox") {
         return "Dropbox".into();
+    }
+    if lower_joined.contains("nextcloud") {
+        return "Nextcloud".into();
     }
     if lower_joined.contains("google drive")
         || lower_joined.contains("googledrive")
@@ -680,7 +691,11 @@ pub fn pick_folder_dialog() -> Option<PathBuf> {
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         (!s.is_empty()).then(|| PathBuf::from(s))
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::pick_folder("Keep Notes Sheets in a folder").ok().flatten()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         None
     }
@@ -697,7 +712,7 @@ pub fn open_folder_in_shell(dir: &Path) {
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        crate::platform::open_in_desktop(dir);
     }
 }
 
@@ -788,11 +803,22 @@ mod tests {
 
     #[test]
     fn place_labels_and_settle_on() {
-        assert_eq!(place_label(Path::new(r"C:\Users\me\OneDrive\Notes Sheets")), "OneDrive");
-        assert_eq!(place_label(Path::new(r"C:\Users\me\Dropbox\Notes Sheets")), "Dropbox");
-        assert_eq!(place_label(Path::new(r"C:\Users\me\iCloudDrive\Notes Sheets")), "iCloud Drive");
-        assert_eq!(place_label(Path::new(r"G:\My Drive\Notes Sheets")), "Google Drive");
-        assert_eq!(place_label(Path::new(r"C:\Sync\Finances\Notes Sheets")), "Finances");
+        #[cfg(windows)]
+        {
+            assert_eq!(place_label(Path::new(r"C:\Users\me\OneDrive\Notes Sheets")), "OneDrive");
+            assert_eq!(place_label(Path::new(r"C:\Users\me\Dropbox\Notes Sheets")), "Dropbox");
+            assert_eq!(place_label(Path::new(r"C:\Users\me\iCloudDrive\Notes Sheets")), "iCloud Drive");
+            assert_eq!(place_label(Path::new(r"G:\My Drive\Notes Sheets")), "Google Drive");
+            assert_eq!(place_label(Path::new(r"C:\Sync\Finances\Notes Sheets")), "Finances");
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(place_label(Path::new("/home/me/OneDrive/Notes Sheets")), "OneDrive");
+            assert_eq!(place_label(Path::new("/home/me/Dropbox/Notes Sheets")), "Dropbox");
+            assert_eq!(place_label(Path::new("/home/me/Nextcloud/Notes Sheets")), "Nextcloud");
+            assert_eq!(place_label(Path::new("/home/me/Google Drive/Notes Sheets")), "Google Drive");
+            assert_eq!(place_label(Path::new("/home/me/Sync/Finances/Notes Sheets")), "Finances");
+        }
 
         let tmp = TempDir::new("settle");
         let chosen = settle_on(&tmp.0).unwrap();

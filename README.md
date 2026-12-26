@@ -140,6 +140,38 @@ On Windows, the release build runs without a console window, embeds `assets/AppI
 
 On macOS, window headers and the Report Writer toolbar automatically leave room for the native traffic-light window controls.
 
+### Linux & Omarchy
+
+Install for your user only — no `sudo`, nothing written outside your home directory:
+
+```sh
+scripts/install-linux.sh              # cargo build --release, then install
+scripts/install-linux.sh --no-build   # install an existing target/release build
+scripts/install-linux.sh --uninstall  # remove binary, launcher and icons (keeps your sheets)
+```
+
+| What | Where |
+| --- | --- |
+| Binary | `~/.local/bin/notes-sheets` |
+| Launcher entry | `~/.local/share/applications/notes-sheets.desktop` (shows in the Omarchy app launcher) |
+| Icon | `~/.local/share/icons/hicolor/<size>/apps/notes-sheets.png` |
+| Sheets | `~/.local/share/NotesSheets/workbook.json` |
+| Settings (UI prefs, data sources) | `~/.config/notes-sheets/` |
+
+The ODBC connector needs unixODBC (`libodbc`). If it isn't installed, the installer builds without that one connector, so no system packages are required. To enable it, run `omarchy pkg add unixodbc` and re-run the installer. You can also build it by hand with `cargo build --release --no-default-features`.
+
+All paths honour `XDG_DATA_HOME` / `XDG_CONFIG_HOME`. Prefs saved by older builds next to the workbook are picked up automatically.
+
+On Linux the app:
+
+- reports the Wayland `app_id` **`notes-sheets`**, so Hyprland window rules (`class:notes-sheets`) and the launcher entry match the window;
+- opens file and folder pickers through the **XDG desktop portal** (the same dialog the rest of Omarchy uses);
+- copies and pastes with **`wl-copy` / `wl-paste`** (falls back to `xclip` / `xsel` on X11);
+- saves CSV / print exports to your XDG **Downloads** folder (`xdg-user-dir DOWNLOAD`);
+- detects Nextcloud, Syncthing (`~/Sync`), Dropbox, pCloud, MEGA, OneDrive, Google Drive and Proton Drive folders for sheet sync.
+
+**Omarchy theme skin.** On an Omarchy desktop a new **Omarchy** skin appears in the theme menu and is the default on first run. It paints the app from the live palette in `~/.local/state/omarchy/current/theme/colors.toml` (background, foreground, accent, muted, red, light/dark mode) and re-themes itself within a second or two of `omarchy theme set …` — no restart. Pick any of the built-in skins to opt out.
+
 ## Headless Mode (For Robots & Perfectionists)
 
 Because Rune runs completely headless, you can render pixel-perfect PNG snapshots without even opening a window:

@@ -1,11 +1,16 @@
 use crate::formula::{CellPos, col_to_letters};
 use crate::icons;
-use crate::model::{ChartKind, ChartSpec, CustomTemplate, FILL_COLORS, HAlign, NumberFormat, TEXT_COLORS, ValidationRule};
+use crate::model::{
+    ChartKind, ChartSpec, CondFormatKind, CondStyle, CustomTemplate, FILL_COLORS, HAlign,
+    NumberFormat, SummaryKind, TEXT_COLORS, VAlign, ValidationRule,
+};
+use crate::page_setup::{PageMargins, PageOrientation, PageScaleMode, PaperSize};
 use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, RibbonGroupConfig, ThemeSkin};
 use crate::state::{AppState, BackstageSection, PopoverKind, RibbonMode};
 use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, icon, row, text, text_input};
 use std::cell::Cell as StdCell;
+use std::collections::{HashMap, HashSet};
 
 thread_local! {
     static ACTIVE_SKIN: StdCell<ThemeSkin> = const { StdCell::new(ThemeSkin::Sage) };
@@ -136,6 +141,14 @@ pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         if s.show_customize_modal {
             root = root.child(customize_modal(s));
         }
+        if s.show_command_palette {
+            root = root.child(command_palette_modal(s));
+        }
+        return root;
+    }
+
+    if s.show_print_preview {
+        root = root.child(print_preview_overlay(s));
         if s.show_command_palette {
             root = root.child(command_palette_modal(s));
         }
@@ -631,7 +644,15 @@ fn main_pane(s: &AppState) -> El {
         );
     }
 
+    if s.find_panel_open {
+        pane = pane.child(find_panel_bar(s));
+    }
+
     pane = pane.child(grid);
+
+    if s.show_summary_footer {
+        pane = pane.child(summary_footer_bar(s));
+    }
 
     if s.show_charts && !sheet.charts.is_empty() {
         pane = pane.child(charts_panel(s));
@@ -1096,10 +1117,12 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                         .child(
                             row()
                                 .key("rb-format")
+                                .w(104.0)
                                 .h(23.0)
                                 .px(6.0)
                                 .gap(4.0)
                                 .items_center()
+                                .justify_between()
                                 .radius(4.0)
                                 .fill(if s.popover == PopoverKind::FormatMenu { c_accent_pill() } else { c_canvas_bg() })
                                 .border(1.0, c_ribbon_divider())
@@ -1193,20 +1216,42 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
         ),
         "home-alignment" => ribbon_group(
             "Alignment",
-            row()
-                .gap(1.0)
+            col()
+                .gap(2.0)
                 .items_center()
                 .child(
-                    ribbon_icon_btn("rb-align-left", &icons::ALIGN_LEFT, 14.5, eff_align == HAlign::Left, "Align left")
-                        .on_press(|s: &mut AppState| s.set_align(HAlign::Left))
+                    row()
+                        .gap(1.0)
+                        .items_center()
+                        .child(
+                            ribbon_icon_btn("rb-align-top", &icons::ALIGN_TOP, 14.5, active_style.valign == VAlign::Top, "Top align")
+                                .on_press(|s: &mut AppState| s.set_valign(VAlign::Top))
+                        )
+                        .child(
+                            ribbon_icon_btn("rb-align-middle", &icons::ALIGN_MIDDLE, 14.5, active_style.valign == VAlign::Middle, "Middle align")
+                                .on_press(|s: &mut AppState| s.set_valign(VAlign::Middle))
+                        )
+                        .child(
+                            ribbon_icon_btn("rb-align-bottom", &icons::ALIGN_BOTTOM, 14.5, active_style.valign == VAlign::Bottom, "Bottom align")
+                                .on_press(|s: &mut AppState| s.set_valign(VAlign::Bottom))
+                        )
                 )
                 .child(
-                    ribbon_icon_btn("rb-align-center", &icons::ALIGN_CENTER, 14.5, eff_align == HAlign::Center, "Align center")
-                        .on_press(|s: &mut AppState| s.set_align(HAlign::Center))
-                )
-                .child(
-                    ribbon_icon_btn("rb-align-right", &icons::ALIGN_RIGHT, 14.5, eff_align == HAlign::Right, "Align right")
-                        .on_press(|s: &mut AppState| s.set_align(HAlign::Right))
+                    row()
+                        .gap(1.0)
+                        .items_center()
+                        .child(
+                            ribbon_icon_btn("rb-align-left", &icons::ALIGN_LEFT, 14.5, eff_align == HAlign::Left, "Align left")
+                                .on_press(|s: &mut AppState| s.set_align(HAlign::Left))
+                        )
+                        .child(
+                            ribbon_icon_btn("rb-align-center", &icons::ALIGN_CENTER, 14.5, eff_align == HAlign::Center, "Align center")
+                                .on_press(|s: &mut AppState| s.set_align(HAlign::Center))
+                        )
+                        .child(
+                            ribbon_icon_btn("rb-align-right", &icons::ALIGN_RIGHT, 14.5, eff_align == HAlign::Right, "Align right")
+                                .on_press(|s: &mut AppState| s.set_align(HAlign::Right))
+                        )
                 ),
         ),
         "home-cells" => ribbon_group(
@@ -1624,6 +1669,15 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                         s.validation_rule != ValidationRule::None || s.popover == PopoverKind::ValidationMenu,
                     )
                     .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::ValidationMenu))
+                )
+                .child(
+                    ribbon_large_btn(
+                        "rb-data-cond",
+                        &icons::COND_FMT,
+                        "Cond. Fmt",
+                        s.popover == PopoverKind::CondFormatMenu || !s.workbook.active().cond_formats.is_empty(),
+                    )
+                    .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::CondFormatMenu))
                 ),
         ),
         "data-outline" => ribbon_group(
@@ -1666,16 +1720,16 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 ),
         ),
         "view-display" => ribbon_group(
-            "Ribbon Display",
+            "Display",
             row()
-                .gap(3.0)
+                .gap(1.0)
                 .items_center()
                 .child(
                     ribbon_large_btn("rb-view-full", &icons::LAYOUT_FULL, "Full", s.ribbon_mode == RibbonMode::Full)
                         .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Full))
                 )
                 .child(
-                    ribbon_large_btn("rb-view-icons", &icons::LAYOUT_ICONS, "Icons Only", s.ribbon_mode == RibbonMode::Icons)
+                    ribbon_large_btn("rb-view-icons", &icons::LAYOUT_ICONS, "Icons", s.ribbon_mode == RibbonMode::Icons)
                         .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Icons))
                 )
                 .child(
@@ -1683,14 +1737,14 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                         .on_press(|s: &mut AppState| s.set_ribbon_mode(RibbonMode::Hidden))
                 )
                 .child(
-                    ribbon_large_btn("rb-view-customize", &icons::RIBBON_MODE, "Customize", s.show_customize_modal)
+                    ribbon_large_btn("rb-view-customize", &icons::RIBBON_MODE, "Custom", s.show_customize_modal)
                         .on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::Ribbon))
                 ),
         ),
         "view-panels" => ribbon_group(
             "Panels",
             row()
-                .gap(4.0)
+                .gap(1.0)
                 .items_center()
                 .child(
                     ribbon_large_btn("rb-view-sidebar", &icons::SIDEBAR, "Sidebar", s.sidebar_open)
@@ -1702,9 +1756,9 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 ),
         ),
         "view-sheet" => ribbon_group(
-            "Sheet Options",
+            "Sheet",
             row()
-                .gap(2.0)
+                .gap(1.0)
                 .items_center()
                 .child(
                     col()
@@ -1717,7 +1771,7 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                             ribbon_small_btn_owned(
                                 "rb-view-grid",
                                 &icons::GRID,
-                                format!("Grid: {}", s.grid_lines.label()),
+                                s.grid_lines.label().to_string(),
                                 s.grid_lines != crate::model::GridLinesMode::Both,
                             )
                             .on_press(|s: &mut AppState| s.cycle_grid_lines())
@@ -1727,11 +1781,11 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                     col()
                         .gap(2.0)
                         .child(
-                            ribbon_small_btn("rb-view-f-row", &icons::FREEZE_HEADER, "Freeze Row", s.freeze_header)
+                            ribbon_small_btn("rb-view-f-row", &icons::FREEZE_HEADER, "Row 1", s.freeze_header)
                                 .on_press(|s: &mut AppState| s.toggle_freeze_header())
                         )
                         .child(
-                            ribbon_small_btn("rb-view-f-col", &icons::FREEZE_COL, "Freeze Col", s.freeze_first_col)
+                            ribbon_small_btn("rb-view-f-col", &icons::FREEZE_COL, "Col A", s.freeze_first_col)
                                 .on_press(|s: &mut AppState| s.toggle_freeze_first_col())
                         )
                 )
@@ -1739,7 +1793,7 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                     col()
                         .gap(2.0)
                         .child(
-                            ribbon_small_btn("rb-view-autofit", &icons::AUTOFIT, "Auto-Fit", false)
+                            ribbon_small_btn("rb-view-autofit", &icons::AUTOFIT, "Fit Col", false)
                                 .on_press(|s: &mut AppState| s.auto_fit_active_col())
                         )
                         .child(
@@ -1751,15 +1805,54 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                     col()
                         .gap(2.0)
                         .child(
-                            ribbon_small_btn("rb-view-widen", &icons::PLUS, "Wider", false)
-                                .on_press(|s: &mut AppState| s.resize_col(s.active.col, 18.0))
+                            ribbon_small_btn("rb-view-totals", &icons::SUMMARY_ROW, "Totals", s.show_summary_footer)
+                                .on_press(|s: &mut AppState| s.toggle_summary_footer())
                         )
                         .child(
-                            ribbon_small_btn("rb-view-narrow", &icons::MINUS, "Narrow", false)
-                                .on_press(|s: &mut AppState| s.resize_col(s.active.col, -18.0))
+                            ribbon_small_btn(
+                                "rb-view-cols",
+                                &icons::COLUMNS,
+                                "Cols",
+                                s.popover == PopoverKind::ColumnChooser || !s.workbook.active().hidden_cols.is_empty(),
+                            )
+                            .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::ColumnChooser))
                         )
                 ),
         ),
+        "view-page" => {
+            let scale_lbl = s.workbook.active().page_setup.scale_mode.short_label();
+            ribbon_group(
+                "Page Layout",
+                row()
+                    .gap(2.0)
+                    .items_center()
+                    .child(
+                        ribbon_large_btn_owned(
+                            "rb-page-setup",
+                            &icons::PAGE_SETUP,
+                            scale_lbl,
+                            s.popover == PopoverKind::PageSetupMenu,
+                        )
+                        .on_press(|s: &mut AppState| s.toggle_page_setup_menu())
+                    )
+                    .child(
+                        ribbon_large_btn("rb-page-preview", &icons::PRINT, "Preview", s.show_print_preview)
+                            .on_press(|s: &mut AppState| s.open_print_preview())
+                    )
+                    .child(
+                        col()
+                            .gap(2.0)
+                            .child(
+                                ribbon_small_btn("rb-page-breaks", &icons::PAGE_SETUP, "Breaks", s.show_page_breaks)
+                                    .on_press(|s: &mut AppState| s.toggle_page_breaks())
+                            )
+                            .child(
+                                ribbon_small_btn("rb-page-html", &icons::DOWNLOAD, "HTML", false)
+                                    .on_press(|s: &mut AppState| s.export_print_html())
+                            )
+                    ),
+            )
+        }
         "view-zoom" => ribbon_group(
             "Zoom",
             row()
@@ -1891,6 +1984,18 @@ fn ribbon_icons_bar(s: &AppState) -> El {
                 )
                 .child(el().w(1.0).h(18.0).mx(4.0).fill(c_ribbon_divider()))
                 // Alignment
+                .child(
+                    ribbon_icon_btn("ri-align-t", &icons::ALIGN_TOP, 14.5, active_style.valign == VAlign::Top, "Top align")
+                        .on_press(|s: &mut AppState| s.set_valign(VAlign::Top))
+                )
+                .child(
+                    ribbon_icon_btn("ri-align-m", &icons::ALIGN_MIDDLE, 14.5, active_style.valign == VAlign::Middle, "Middle align")
+                        .on_press(|s: &mut AppState| s.set_valign(VAlign::Middle))
+                )
+                .child(
+                    ribbon_icon_btn("ri-align-b", &icons::ALIGN_BOTTOM, 14.5, active_style.valign == VAlign::Bottom, "Bottom align")
+                        .on_press(|s: &mut AppState| s.set_valign(VAlign::Bottom))
+                )
                 .child(
                     ribbon_icon_btn("ri-align-l", &icons::ALIGN_LEFT, 14.5, eff_align == HAlign::Left, "Align left")
                         .on_press(|s: &mut AppState| s.set_align(HAlign::Left))
@@ -2123,9 +2228,30 @@ fn status_bar(s: &AppState) -> El {
         )
         .child(icon(&icons::CHEVRON_DOWN, 9.5).color(c_text_muted()));
 
+    let page_scale_lbl = s.workbook.active().page_setup.scale_mode.short_label();
+    let page_btn = row()
+        .key("status-page-btn")
+        .h(20.0)
+        .px(7.0)
+        .gap(4.0)
+        .items_center()
+        .radius(4.0)
+        .fill(if s.popover == PopoverKind::PageSetupMenu { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(c_hover())
+        .label("Page setup and scaling")
+        .on_press(|s: &mut AppState| s.toggle_page_setup_menu())
+        .child(icon(&icons::PAGE_SETUP, 11.5).color(c_accent()))
+        .child(
+            text(format!("Page · {page_scale_lbl}"))
+                .font(ui_style(10.8, 500.0, false, true))
+                .color(c_text_secondary())
+        );
+
     let right = row()
         .gap(6.0)
         .items_center()
+        .child(page_btn)
+        .child(el().w(1.0).h(14.0).fill(c_ribbon_divider()))
         .child(views_btn)
         .child(el().w(1.0).h(14.0).fill(c_ribbon_divider()))
         .child(
@@ -2373,9 +2499,50 @@ fn icon_btn(key: &'static str, ic: &'static rune::Icon, sz: f32, active: bool, l
 
 fn spreadsheet_grid(s: &AppState) -> El {
     let sheet = s.workbook.active();
+    let vis_cols = sheet.visible_cols();
     let (sel_a, sel_b) = s.selected_bounds();
     let ref_ranges = s.formula_refs_for_active();
     let invalid_cells = sheet.invalid_cells_for_rule(s.validation_col, s.validation_rule);
+    let last_row = sheet.last_data_row();
+    let data_rows: Vec<usize> = (1..=last_row)
+        .filter(|&r| {
+            (!s.filter_enabled || sheet.row_passes_filters(r, &s.column_filters, &s.filter_text))
+                && (!s.find_filter_mode || sheet.row_matches_find(r, &s.find_query.text, &vis_cols))
+        })
+        .collect();
+    let cond_map = sheet.eval_cond_formats(&data_rows);
+    let find_hits = s.current_find_hits();
+    let find_hit_set: HashSet<CellPos> = find_hits.iter().copied().collect();
+    let active_find_hit = if !find_hits.is_empty() {
+        Some(find_hits[s.find_match_idx.min(find_hits.len() - 1)])
+    } else {
+        None
+    };
+    let (col_breaks, row_breaks): (HashSet<usize>, HashSet<usize>) = if s.show_page_breaks {
+        let (vis_cols, vis_rows_vec) = s.effective_print_bounds();
+        let layout = sheet.page_layout(&vis_cols, vis_rows_vec.len() + usize::from(s.show_summary_footer));
+        let cb = layout
+            .col_breaks
+            .iter()
+            .filter_map(|&bi| bi.checked_sub(1).and_then(|i| vis_cols.get(i).copied()))
+            .collect();
+        let rb = layout
+            .row_breaks
+            .iter()
+            .filter_map(|&bi| bi.checked_sub(1).and_then(|i| vis_rows_vec.get(i).copied()))
+            .collect();
+        (cb, rb)
+    } else {
+        (HashSet::new(), HashSet::new())
+    };
+    let gctx = GridCtx {
+        vis_cols: &vis_cols,
+        cond_map: &cond_map,
+        find_hit_set: &find_hit_set,
+        active_find_hit,
+        col_breaks: &col_breaks,
+        row_breaks: &row_breaks,
+    };
     let z = s.zoom;
     let col_hdr_h = COL_HDR_H * z;
     let row_hdr_w = ROW_HDR_W * z;
@@ -2394,19 +2561,34 @@ fn spreadsheet_grid(s: &AppState) -> El {
                 .border_sides([0.0, 1.0, 1.0, 0.0], c_grid_line())
         );
 
-    for c in 0..sheet.col_count {
+    for &c in &vis_cols {
         let w = sheet.col_width(c) * z;
         let is_sel_col = c >= sel_a.col && c <= sel_b.col;
         let sorted = s.sort_state.filter(|(sc, _)| *sc == c).map(|(_, asc)| asc);
-        let right_c = if s.freeze_first_col && c == 0 { c_accent() } else { c_grid_line() };
-        let right_w = if s.freeze_first_col && c == 0 { 2.0 } else { 1.0 };
+        let is_pb = gctx.col_breaks.contains(&c);
+        let in_pa_col = sheet.page_setup.print_area.is_some_and(|(a, b)| c >= a.col && c <= b.col);
+        let right_c = if is_pb {
+            Color::srgb(0x2563EB)
+        } else if s.freeze_first_col && c == 0 {
+            c_accent()
+        } else {
+            c_grid_line()
+        };
+        let right_w = if is_pb || (s.freeze_first_col && c == 0) { 2.0 } else { 1.0 };
+        let hdr_bg = if is_sel_col {
+            c_header_active_bg()
+        } else if in_pa_col {
+            Color::srgba_u8(0x25, 0x63, 0xEB, 0x16)
+        } else {
+            c_header_bg()
+        };
         let mut hdr = row()
             .key(format!("col-hdr-{c}"))
             .w(w)
             .h(col_hdr_h)
             .gap(3.0)
             .center()
-            .fill(if is_sel_col { c_header_active_bg() } else { c_header_bg() })
+            .fill(hdr_bg)
             .border_sides(
                 [0.0, right_w, if is_sel_col { 1.5 } else { 1.0 }, 0.0],
                 if is_sel_col { c_accent() } else { right_c },
@@ -2454,6 +2636,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
             sel_b,
             &ref_ranges,
             &invalid_cells,
+            &gctx,
             z,
             row_hdr_w,
             row_h,
@@ -2476,6 +2659,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
                 sel_b,
                 &ref_ranges,
                 &invalid_cells,
+                &gctx,
                 z,
                 row_hdr_w,
                 row_h,
@@ -2489,6 +2673,9 @@ fn spreadsheet_grid(s: &AppState) -> El {
             if s.filter_enabled && !sheet.row_passes_filters(r, &s.column_filters, &s.filter_text) {
                 continue;
             }
+            if s.find_filter_mode && !sheet.row_matches_find(r, &s.find_query.text, &vis_cols) {
+                continue;
+            }
             let raw_lbl = sheet.display_text(CellPos::new(gcol, r)).trim().to_string();
             let lbl = if raw_lbl.is_empty() { "(Blanks)".to_string() } else { raw_lbl };
             if let Some(&gi) = idx_map.get(&lbl) {
@@ -2498,7 +2685,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
                 groups.push((lbl, vec![r]));
             }
         }
-        let total_w: f32 = row_hdr_w + (0..sheet.col_count).map(|c| sheet.col_width(c) * z).sum::<f32>();
+        let total_w: f32 = row_hdr_w + vis_cols.iter().map(|&c| sheet.col_width(c) * z).sum::<f32>();
         for (glbl, g_rows) in groups {
             let gkey = format!("g1:{gcol}:{glbl}");
             let collapsed = s.collapsed_groups.contains(&gkey);
@@ -2586,6 +2773,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
                                 sel_b,
                                 &ref_ranges,
                                 &invalid_cells,
+                                &gctx,
                                 z,
                                 row_hdr_w,
                                 row_h,
@@ -2603,6 +2791,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
                         sel_b,
                         &ref_ranges,
                         &invalid_cells,
+                        &gctx,
                         z,
                         row_hdr_w,
                         row_h,
@@ -2628,6 +2817,9 @@ fn spreadsheet_grid(s: &AppState) -> El {
             if s.filter_enabled && !sheet.row_passes_filters(r, &s.column_filters, &s.filter_text) {
                 continue;
             }
+            if r > 0 && s.find_filter_mode && !sheet.row_matches_find(r, &s.find_query.text, &vis_cols) {
+                continue;
+            }
             let zebra = r > 0 && vis_idx % 2 == 1;
             if r > 0 {
                 vis_idx += 1;
@@ -2639,6 +2831,7 @@ fn spreadsheet_grid(s: &AppState) -> El {
                 sel_b,
                 &ref_ranges,
                 &invalid_cells,
+                &gctx,
                 z,
                 row_hdr_w,
                 row_h,
@@ -2670,6 +2863,15 @@ fn spreadsheet_grid(s: &AppState) -> El {
     }
 }
 
+struct GridCtx<'a> {
+    vis_cols: &'a [usize],
+    cond_map: &'a HashMap<CellPos, CondStyle>,
+    find_hit_set: &'a HashSet<CellPos>,
+    active_find_hit: Option<CellPos>,
+    col_breaks: &'a HashSet<usize>,
+    row_breaks: &'a HashSet<usize>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_grid_row(
     s: &AppState,
@@ -2678,6 +2880,7 @@ fn render_grid_row(
     sel_b: CellPos,
     ref_ranges: &[(CellPos, CellPos)],
     invalid_cells: &std::collections::HashSet<CellPos>,
+    gctx: &GridCtx<'_>,
     z: f32,
     row_hdr_w: f32,
     row_h: f32,
@@ -2719,11 +2922,16 @@ fn render_grid_row(
         );
 
     let mut grid_row = row().key(format!("row-{r}")).h(row_h).child(row_hdr);
+    let is_row_pb = gctx.row_breaks.contains(&r);
 
-    for c in 0..sheet.col_count {
+    for &c in gctx.vis_cols {
         let pos = CellPos::new(c, r);
         let w = sheet.col_width(c) * z;
         let style = sheet.get_style(pos);
+        let cond = gctx.cond_map.get(&pos).copied().unwrap_or_default();
+        let is_find_hit = gctx.find_hit_set.contains(&pos);
+        let is_active_find = gctx.active_find_hit == Some(pos);
+        let is_col_pb = gctx.col_breaks.contains(&c);
         let raw_upper = sheet.get_raw(pos).trim().to_ascii_uppercase();
         let is_bool_cell = r > 0 && (style.format == NumberFormat::Checkbox || raw_upper == "TRUE" || raw_upper == "FALSE");
         let is_date_cell = r > 0 && style.format == NumberFormat::Date;
@@ -2735,10 +2943,16 @@ fn render_grid_row(
         let is_err = matches!(sheet.get_value(pos), crate::formula::Value::Error(_));
         let is_invalid = invalid_cells.contains(&pos);
 
-        let bg = if is_invalid {
+        let bg = if is_active_find {
+            Color::srgb(0xFDE047)
+        } else if is_find_hit {
+            if is_dark() { Color::srgba_u8(0xCA, 0x8A, 0x04, 0x55) } else { Color::srgb(0xFEF9C3) }
+        } else if is_invalid {
             Color::srgb(0xFEF3C7)
         } else if in_ref && !is_active {
             Color::srgba_u8(0x3B, 0x82, 0xF6, 0x1E)
+        } else if let Some(hex) = cond.bg_color {
+            Color::srgb(hex)
         } else if let Some(hex) = style.fill_color {
             Color::srgb(hex)
         } else if in_sel && !is_active {
@@ -2749,10 +2963,14 @@ fn render_grid_row(
             c_canvas_bg()
         };
 
-        let fg = if is_err {
+        let fg = if is_active_find || (is_find_hit && !is_dark()) {
+            Color::srgb(0x1F2320)
+        } else if is_err {
             c_error_text()
         } else if is_invalid {
             Color::srgb(0x92400E)
+        } else if let Some(hex) = cond.text_color {
+            Color::srgb(hex)
         } else if let Some(hex) = style.text_color {
             Color::srgb(hex)
         } else {
@@ -2761,21 +2979,80 @@ fn render_grid_row(
 
         let is_frozen_row_edge = s.freeze_header && r == 0;
         let is_frozen_col_edge = s.freeze_first_col && c == 0;
-        let bottom_color = if is_frozen_row_edge { c_accent() } else { h_col };
-        let bottom_w = if is_frozen_row_edge { 2.0 } else if show_h { 1.0 } else { 0.0 };
-        let right_color = if is_frozen_col_edge { c_accent() } else { v_col };
-        let right_w = if is_frozen_col_edge { 2.0 } else if show_v { 1.0 } else { 0.0 };
+        let (pa_top, pa_right, pa_bottom, pa_left) = sheet
+            .page_setup
+            .print_area
+            .map(|(a, b)| {
+                let in_r = r >= a.row && r <= b.row;
+                let in_c = c >= a.col && c <= b.col;
+                (
+                    in_c && r == a.row,
+                    in_r && c == b.col,
+                    in_c && r == b.row,
+                    in_r && c == a.col,
+                )
+            })
+            .unwrap_or((false, false, false, false));
+        let top_w = if pa_top { 2.0 } else { 0.0 };
+        let left_w = if pa_left { 2.0 } else { 0.0 };
+        let bottom_color = if is_row_pb || pa_bottom {
+            Color::srgb(0x2563EB)
+        } else if is_frozen_row_edge {
+            c_accent()
+        } else {
+            h_col
+        };
+        let bottom_w = if is_row_pb || pa_bottom || is_frozen_row_edge { 2.0 } else if show_h { 1.0 } else { 0.0 };
+        let right_color = if is_col_pb || pa_right {
+            Color::srgb(0x2563EB)
+        } else if is_frozen_col_edge {
+            c_accent()
+        } else {
+            v_col
+        };
+        let right_w = if is_col_pb || pa_right || is_frozen_col_edge { 2.0 } else if show_v { 1.0 } else { 0.0 };
 
         let mut cell_box = el()
             .key(format!("cell-{c}-{r}"))
             .w(w)
             .h(row_h)
             .px(8.0 * z)
-            .items_center()
             .fill(bg)
-            .border_sides([0.0, right_w, bottom_w, 0.0], if is_frozen_row_edge { bottom_color } else { right_color })
+            .border_sides(
+                [top_w, right_w, bottom_w, left_w],
+                if pa_top || pa_left || pa_bottom || pa_right || is_row_pb || is_col_pb {
+                    Color::srgb(0x2563EB)
+                } else if is_frozen_row_edge {
+                    bottom_color
+                } else {
+                    right_color
+                },
+            )
             .on_press(move |s: &mut AppState| s.select_cell(pos, false))
             .on_double_press(move |s: &mut AppState, tx: &mut rune::Tx| s.start_cell_edit(pos, tx));
+
+        // Inline Data Bar (Conditional Formatting) drawn behind cell text
+        if let Some((frac, bar_hex)) = cond.data_bar {
+            let br = ((bar_hex >> 16) & 0xFF) as u8;
+            let bg_c = ((bar_hex >> 8) & 0xFF) as u8;
+            let bb = (bar_hex & 0xFF) as u8;
+            let bar_w = ((w - 6.0) * frac).max(4.0);
+            cell_box = cell_box.child(
+                el()
+                    .w(bar_w)
+                    .h(row_h - 6.0)
+                    .radius(3.0)
+                    .fill(Color::srgba_u8(br, bg_c, bb, 0x3A))
+                    .border_sides([0.0, 0.0, 0.0, 2.0], Color::srgb(bar_hex))
+                    .absolute(3.0, 3.0),
+            );
+        }
+
+        cell_box = match style.valign {
+            VAlign::Top => cell_box.items_start().pt(2.0 * z),
+            VAlign::Middle => cell_box.items_center(),
+            VAlign::Bottom => cell_box.items_end().pb(2.0 * z),
+        };
 
         cell_box = if is_bool_cell {
             cell_box.justify_center()
@@ -2822,12 +3099,27 @@ fn render_grid_row(
                     }),
             );
         } else if !display.is_empty() {
-            cell_box = cell_box.child(
-                text(display)
-                    .font(ui_style(12.2 * z, if style.bold { 600.0 } else { 400.0 }, style.italic, true))
-                    .color(fg)
-                    .truncate()
-            );
+            if let Some(icon_hex) = cond.icon_color {
+                cell_box = cell_box.child(
+                    row()
+                        .gap(5.0)
+                        .items_center()
+                        .child(el().size(7.0 * z, 7.0 * z).radius(4.0).fill(Color::srgb(icon_hex)))
+                        .child(
+                            text(display)
+                                .font(ui_style(12.2 * z, if style.bold { 600.0 } else { 400.0 }, style.italic, true))
+                                .color(fg)
+                                .truncate()
+                        )
+                );
+            } else {
+                cell_box = cell_box.child(
+                    text(display)
+                        .font(ui_style(12.2 * z, if style.bold { 600.0 } else { 400.0 }, style.italic, true))
+                        .color(fg)
+                        .truncate()
+                );
+            }
         }
 
         // Drop-down calendar picker button on Date-formatted active cell
@@ -3014,6 +3306,10 @@ fn popover_overlay(s: &AppState) -> El {
             }
             m
         }
+        PopoverKind::CondFormatMenu => cond_format_popover(s),
+        PopoverKind::ColumnChooser => column_chooser_popover(s),
+        PopoverKind::SummaryMenu => summary_menu_popover(s),
+        PopoverKind::PageSetupMenu => page_setup_popover(s),
         PopoverKind::MoreMenu => {
             let mut m = menu_card("more-menu", 196.0)
                 .child(menu_item("m-undo", "Undo", false).on_press(|s: &mut AppState| { s.undo(); s.popover = PopoverKind::None; }))
@@ -3379,6 +3675,29 @@ fn popover_overlay(s: &AppState) -> El {
                             text(format!("Clear Filter from \"{col_title}\""))
                                 .font(ui_style(11.2, 450.0, false, false))
                                 .color(if has_filter { c_text_primary() } else { c_text_muted() })
+                                .truncate()
+                        )
+                )
+                .child(
+                    row()
+                        .key("cf-hide-col")
+                        .w_full()
+                        .h(24.0)
+                        .px(8.0)
+                        .gap(8.0)
+                        .items_center()
+                        .radius(5.0)
+                        .hover(c_hover())
+                        .on_press(move |s: &mut AppState| {
+                            s.toggle_col_hidden(filter_col);
+                            s.popover = PopoverKind::None;
+                            s.filter_menu_col = None;
+                        })
+                        .child(icon(&icons::EYE_OFF, 12.5).color(c_text_secondary()))
+                        .child(
+                            text(format!("Hide Column \"{col_title}\""))
+                                .font(ui_style(11.0, 450.0, false, false))
+                                .color(c_text_primary())
                                 .truncate()
                         )
                 )
@@ -3857,6 +4176,8 @@ fn popover_overlay(s: &AppState) -> El {
         PopoverKind::ScreenTipsMenu => {
             let items: &[(&str, &str)] = &[
                 ("Command Search", "Ctrl+K"),
+                ("Find in Sheet", "Ctrl+F"),
+                ("Print Preview", "Ctrl+P"),
                 ("Radial Quick Menu", "Ctrl+M"),
                 ("Toggle KeyTips", "Ctrl+/"),
                 ("Cycle Ribbon Mode", "Ctrl+Shift+R"),
@@ -3971,6 +4292,34 @@ fn popover_overlay(s: &AppState) -> El {
             );
     }
 
+    if s.popover == PopoverKind::SummaryMenu {
+        let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+        let sheet = s.workbook.active();
+        let cx: f32 = sheet
+            .visible_cols()
+            .iter()
+            .take_while(|&&c| c != s.summary_menu_col)
+            .map(|&c| sheet.col_width(c) * s.zoom)
+            .sum();
+        let left_x = (sb_off + ROW_HDR_W * s.zoom + cx).min(820.0);
+        return el()
+            .key("popover-backdrop")
+            .w_full()
+            .h_full()
+            .absolute(0.0, 0.0)
+            .on_press(|s: &mut AppState| s.popover = PopoverKind::None)
+            .child(
+                col()
+                    .w_full()
+                    .h_full()
+                    .justify_end()
+                    .items_start()
+                    .pb(STATUS_BAR_H + 34.0)
+                    .pl(left_x)
+                    .child(menu),
+            );
+    }
+
     if s.popover == PopoverKind::ColumnFilterMenu {
         let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
         let col = s.filter_menu_col.unwrap_or(s.active.col);
@@ -4015,6 +4364,19 @@ fn popover_overlay(s: &AppState) -> El {
                 PopoverKind::FillColor => sb_off + 178.0,
                 PopoverKind::FunctionsMenu => sb_off + 640.0,
                 PopoverKind::ValidationMenu => sb_off + 475.0,
+                PopoverKind::CondFormatMenu => sb_off + 490.0,
+                PopoverKind::ColumnChooser => sb_off + 470.0,
+                PopoverKind::PageSetupMenu => sb_off + 430.0,
+                PopoverKind::SummaryMenu => {
+                    let sheet = s.workbook.active();
+                    let cx: f32 = sheet
+                        .visible_cols()
+                        .iter()
+                        .take_while(|&&c| c != s.summary_menu_col)
+                        .map(|&c| sheet.col_width(c) * s.zoom)
+                        .sum();
+                    (sb_off + ROW_HDR_W * s.zoom + cx).min(800.0)
+                }
                 PopoverKind::GroupMenu => sb_off + 600.0,
                 PopoverKind::StylesGalleryMenu => sb_off + 470.0,
                 PopoverKind::CellChoiceMenu | PopoverKind::DatePickerMenu => {
@@ -5974,6 +6336,9 @@ fn floating_mini_toolbar(s: &AppState) -> El {
         .child(ribbon_text_chip("mt-pct", "%", style.format == NumberFormat::Percent, "Percent").on_press(|s: &mut AppState| s.set_format(NumberFormat::Percent)))
         .child(ribbon_icon_btn("mt-date", &icons::CALENDAR, 13.0, style.format == NumberFormat::Date, "Date").on_press(|s: &mut AppState| s.set_format(NumberFormat::Date)))
         .child(el().w(1.0).h(16.0).mx(2.0).fill(c_border()))
+        .child(ribbon_icon_btn("mt-align-t", &icons::ALIGN_TOP, 13.0, style.valign == VAlign::Top, "Top align").on_press(|s: &mut AppState| s.set_valign(VAlign::Top)))
+        .child(ribbon_icon_btn("mt-align-m", &icons::ALIGN_MIDDLE, 13.0, style.valign == VAlign::Middle, "Middle align").on_press(|s: &mut AppState| s.set_valign(VAlign::Middle)))
+        .child(ribbon_icon_btn("mt-align-b", &icons::ALIGN_BOTTOM, 13.0, style.valign == VAlign::Bottom, "Bottom align").on_press(|s: &mut AppState| s.set_valign(VAlign::Bottom)))
         .child(ribbon_icon_btn("mt-align-l", &icons::ALIGN_LEFT, 13.0, align == HAlign::Left, "Align left").on_press(|s: &mut AppState| s.set_align(HAlign::Left)))
         .child(ribbon_icon_btn("mt-align-c", &icons::ALIGN_CENTER, 13.0, align == HAlign::Center, "Align center").on_press(|s: &mut AppState| s.set_align(HAlign::Center)))
         .child(ribbon_icon_btn("mt-align-r", &icons::ALIGN_RIGHT, 13.0, align == HAlign::Right, "Align right").on_press(|s: &mut AppState| s.set_align(HAlign::Right)))
@@ -6581,5 +6946,1036 @@ fn bs_card(key: &'static str, ic: &'static rune::Icon, title: &'static str, subt
                         .font(ui_style(10.8, 400.0, false, false))
                         .color(c_text_muted()),
                 ),
+        )
+}
+
+// ── In-Grid Find Panel (Ctrl+F) ───────────────────────────────────────────────
+
+fn find_panel_bar(s: &AppState) -> El {
+    let hits = s.current_find_hits();
+    let count_lbl = if s.find_query.text.trim().is_empty() {
+        "Supports \"phrase\", AND, OR, col:val".to_string()
+    } else if hits.is_empty() {
+        "No matches".to_string()
+    } else {
+        format!("{} / {}", (s.find_match_idx.min(hits.len() - 1)) + 1, hits.len())
+    };
+
+    row()
+        .key("find-panel")
+        .w_full()
+        .h(34.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .justify_between()
+        .fill(c_ribbon_bg())
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_ribbon_divider())
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(icon(&icons::SEARCH, 13.0).color(c_accent()))
+                .child(
+                    row()
+                        .w(270.0)
+                        .h(24.0)
+                        .px(8.0)
+                        .items_center()
+                        .radius(5.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_accent())
+                        .child(
+                            text_input(&s.find_query, ui_style(11.6, 400.0, false, false))
+                                .key("find-input")
+                                .single_line()
+                                .grow(1.0)
+                                .color(c_text_primary())
+                                .placeholder("Find in sheet (e.g. city:lisbon OR 500)", c_text_muted())
+                                .label("Find in sheet")
+                                .on_edit(|s: &mut AppState| &mut s.find_query)
+                                .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.find_step(1)),
+                        ),
+                )
+                .child(
+                    text(count_lbl)
+                        .font(ui_style(11.0, 500.0, false, true))
+                        .color(if hits.is_empty() && !s.find_query.text.trim().is_empty() {
+                            c_error_text()
+                        } else {
+                            c_text_muted()
+                        }),
+                ),
+        )
+        .child(
+            row()
+                .gap(5.0)
+                .items_center()
+                .child(
+                    el()
+                        .key("find-prev")
+                        .size(22.0, 22.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_hover())
+                        .label("Previous match")
+                        .on_press(|s: &mut AppState| s.find_step(-1))
+                        .child(icon(&icons::CHEVRON_UP, 11.0).color(c_text_secondary())),
+                )
+                .child(
+                    el()
+                        .key("find-next")
+                        .size(22.0, 22.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_hover())
+                        .label("Next match")
+                        .on_press(|s: &mut AppState| s.find_step(1))
+                        .child(icon(&icons::CHEVRON_DOWN, 11.0).color(c_text_secondary())),
+                )
+                .child(
+                    el()
+                        .key("find-filter-mode")
+                        .h(22.0)
+                        .px(8.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(if s.find_filter_mode { c_accent_pill() } else { c_canvas_bg() })
+                        .border(1.0, if s.find_filter_mode { c_accent() } else { c_ribbon_divider() })
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| {
+                            s.find_filter_mode = !s.find_filter_mode;
+                            s.find_match_idx = 0;
+                        })
+                        .child(
+                            text("Filter Rows")
+                                .font(ui_style(10.8, 550.0, false, false))
+                                .color(if s.find_filter_mode { c_accent_text() } else { c_text_secondary() }),
+                        ),
+                )
+                .child(
+                    el()
+                        .key("find-close")
+                        .size(22.0, 22.0)
+                        .center()
+                        .radius(4.0)
+                        .hover(c_hover())
+                        .label("Close find panel")
+                        .on_press(|s: &mut AppState| s.close_find_panel())
+                        .child(icon(&icons::CLOSE, 11.0).color(c_text_muted())),
+                ),
+        )
+}
+
+// ── Pinned Summary Footer Row ─────────────────────────────────────────────────
+
+fn summary_footer_bar(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let vis_cols = sheet.visible_cols();
+    let last = sheet.last_data_row();
+    let data_rows: Vec<usize> = (1..=last)
+        .filter(|&r| {
+            (!s.filter_enabled || sheet.row_passes_filters(r, &s.column_filters, &s.filter_text))
+                && (!s.find_filter_mode || sheet.row_matches_find(r, &s.find_query.text, &vis_cols))
+        })
+        .collect();
+    let z = s.zoom;
+    let row_hdr_w = ROW_HDR_W * z;
+
+    let mut r_el = row()
+        .key("summary-footer")
+        .w_full()
+        .h(28.0)
+        .fill(c_ribbon_bg())
+        .border_sides([1.5, 0.0, 0.0, 0.0], c_accent())
+        .child(
+            el()
+                .w(row_hdr_w)
+                .h(28.0)
+                .center()
+                .border_sides([0.0, 1.0, 0.0, 0.0], c_grid_line())
+                .child(text("Σ").font(ui_style(12.0, 700.0, false, false)).color(c_accent())),
+        );
+
+    for &c in &vis_cols {
+        let w = sheet.col_width(c) * z;
+        let kind = sheet.col_summaries.get(&c).copied().unwrap_or(SummaryKind::None);
+        let label = sheet.format_summary_cell(c, kind, &data_rows);
+        r_el = r_el.child(
+            row()
+                .key(format!("sum-cell-{c}"))
+                .w(w)
+                .h(28.0)
+                .px(8.0 * z)
+                .items_center()
+                .justify_end()
+                .border_sides([0.0, 1.0, 0.0, 0.0], c_grid_line())
+                .hover(c_accent_pill())
+                .on_press(move |s: &mut AppState| s.open_summary_menu(c))
+                .child(
+                    text(if label.is_empty() { "▾".to_string() } else { label })
+                        .font(ui_style(11.0 * z, if kind != SummaryKind::None { 650.0 } else { 400.0 }, false, true))
+                        .color(if kind != SummaryKind::None { c_accent_text() } else { c_text_muted() })
+                        .truncate(),
+                ),
+        );
+    }
+
+    r_el
+}
+
+// ── Conditional Formatting Popover ────────────────────────────────────────────
+
+fn cond_format_popover(s: &AppState) -> El {
+    let col = s.active.col;
+    let col_ltr = col_to_letters(col);
+    let sheet = s.workbook.active();
+    let rules: Vec<_> = sheet.cond_formats.clone();
+
+    let mut m = menu_card("cond-fmt-menu", 280.0)
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            el().px(10.0).py(4.0).child(
+                text(format!("Conditional Formatting · Col {col_ltr}"))
+                    .font(ui_style(11.0, 650.0, false, false))
+                    .color(c_text_primary()),
+            ),
+        )
+        .child(el().w_full().h(1.0).my(2.0).fill(c_border()))
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(4.0)
+                .gap(5.0)
+                .child(
+                    bs_small_chip("cf-bar-sage", "Data Bar").on_press(|s: &mut AppState| {
+                        s.add_cond_rule(CondFormatKind::DataBar { color: 0x236B42 }, None, None);
+                    }),
+                )
+                .child(
+                    bs_small_chip("cf-bar-blue", "Blue Bar").on_press(|s: &mut AppState| {
+                        s.add_cond_rule(CondFormatKind::DataBar { color: 0x2563EB }, None, None);
+                    }),
+                )
+                .child(
+                    bs_small_chip("cf-icons", "Icon Set").on_press(|s: &mut AppState| {
+                        s.add_cond_rule(CondFormatKind::IconSet, None, None);
+                    }),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(3.0)
+                .gap(5.0)
+                .child(
+                    bs_small_chip("cf-scale", "Color Scale").on_press(|s: &mut AppState| {
+                        s.add_cond_rule(
+                            CondFormatKind::ColorScale {
+                                min_color: 0xFBE4E4,
+                                mid_color: 0xFDF1C2,
+                                max_color: 0xD9F0DC,
+                            },
+                            None,
+                            None,
+                        );
+                    }),
+                )
+                .child(
+                    bs_small_chip("cf-dup", "Duplicates").on_press(|s: &mut AppState| {
+                        s.add_cond_rule(CondFormatKind::Duplicates, Some(0xFDF1C2), Some(0x7C4A03));
+                    }),
+                )
+                .child(
+                    bs_small_chip("cf-top3", "Top 3").on_press(|s: &mut AppState| {
+                        s.add_cond_rule(CondFormatKind::TopN(3), Some(0xD9F0DC), Some(0x1B5E34));
+                    }),
+                ),
+        )
+        .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(3.0)
+                .gap(5.0)
+                .items_center()
+                .child(
+                    row()
+                        .grow(1.0)
+                        .h(24.0)
+                        .px(6.0)
+                        .items_center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .child(
+                            text_input(&s.cond_threshold_edit, ui_style(11.2, 400.0, false, true))
+                                .key("cf-thr-input")
+                                .single_line()
+                                .grow(1.0)
+                                .color(c_text_primary())
+                                .placeholder("Number…", c_text_muted())
+                                .on_edit(|s: &mut AppState| &mut s.cond_threshold_edit),
+                        ),
+                )
+                .child(bs_small_chip("cf-gt", "> Val").on_press(|s: &mut AppState| s.add_cond_threshold_rule(true)))
+                .child(bs_small_chip("cf-lt", "< Val").on_press(|s: &mut AppState| s.add_cond_threshold_rule(false))),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(3.0)
+                .gap(5.0)
+                .items_center()
+                .child(
+                    row()
+                        .grow(1.0)
+                        .h(24.0)
+                        .px(6.0)
+                        .items_center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .child(
+                            text_input(&s.cond_text_edit, ui_style(11.2, 400.0, false, false))
+                                .key("cf-txt-input")
+                                .single_line()
+                                .grow(1.0)
+                                .color(c_text_primary())
+                                .placeholder("Contains text…", c_text_muted())
+                                .on_edit(|s: &mut AppState| &mut s.cond_text_edit),
+                        ),
+                )
+                .child(bs_small_chip("cf-contains", "Match").on_press(|s: &mut AppState| s.add_cond_contains_rule())),
+        );
+
+    if !rules.is_empty() {
+        m = m.child(el().w_full().h(1.0).my(3.0).fill(c_border())).child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(2.0)
+                .justify_between()
+                .items_center()
+                .child(
+                    text(format!("Active Rules ({})", rules.len()))
+                        .font(ui_style(10.4, 600.0, false, false))
+                        .color(c_text_muted()),
+                )
+                .child(
+                    el()
+                        .key("cf-clear-all")
+                        .px(4.0)
+                        .radius(3.0)
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.clear_cond_rules())
+                        .child(text("Clear All").font(ui_style(10.2, 600.0, false, false)).color(c_error_text())),
+                ),
+        );
+        for rule in rules {
+            let rid = rule.id;
+            let label = format!(
+                "{}: {}",
+                col_to_letters(rule.col),
+                crate::page_setup::cond_kind_label(&rule.kind)
+            );
+            m = m.child(
+                row()
+                    .key(format!("cf-rule-{rid}"))
+                    .w_full()
+                    .h(22.0)
+                    .px(10.0)
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        text(label)
+                            .font(ui_style(10.8, 450.0, false, false))
+                            .color(c_text_primary())
+                            .truncate(),
+                    )
+                    .child(
+                        el()
+                            .size(18.0, 18.0)
+                            .center()
+                            .radius(3.0)
+                            .hover(c_hover())
+                            .on_press(move |s: &mut AppState| s.remove_cond_rule(rid))
+                            .child(icon(&icons::CLOSE, 10.0).color(c_text_muted())),
+                    ),
+            );
+        }
+    }
+
+    m
+}
+
+// ── Column Chooser Popover ────────────────────────────────────────────────────
+
+fn column_chooser_popover(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let mut list = col().w_full().gap(1.0);
+    for c in 0..sheet.col_count {
+        let hidden = sheet.hidden_cols.contains(&c);
+        let h = sheet.display_text(CellPos::new(c, 0));
+        let lbl = if h.trim().is_empty() {
+            col_to_letters(c)
+        } else {
+            format!("{} · {}", col_to_letters(c), h.trim())
+        };
+        list = list.child(
+            row()
+                .key(format!("col-vis-{c}"))
+                .w_full()
+                .h(25.0)
+                .px(8.0)
+                .gap(8.0)
+                .items_center()
+                .radius(5.0)
+                .hover(c_hover())
+                .on_press(move |s: &mut AppState| s.toggle_col_hidden(c))
+                .child(
+                    el()
+                        .size(14.0, 14.0)
+                        .center()
+                        .radius(3.0)
+                        .fill(if !hidden { c_accent() } else { c_canvas_bg() })
+                        .border(1.0, if !hidden { c_accent() } else { c_ribbon_divider() })
+                        .child(if !hidden {
+                            icon(&icons::CHECK, 10.0).color(Color::srgb(0xFFFFFF))
+                        } else {
+                            el().size(1.0, 1.0)
+                        }),
+                )
+                .child(
+                    text(lbl)
+                        .font(ui_style(11.3, if !hidden { 500.0 } else { 400.0 }, false, false))
+                        .color(if !hidden { c_text_primary() } else { c_text_muted() })
+                        .truncate(),
+                ),
+        );
+    }
+
+    menu_card("column-chooser-menu", 236.0)
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(4.0)
+                .justify_between()
+                .items_center()
+                .child(
+                    text("Column Chooser")
+                        .font(ui_style(11.0, 650.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    text(format!("{}/{}", sheet.visible_cols().len(), sheet.col_count))
+                        .font(ui_style(10.4, 500.0, false, true))
+                        .color(c_text_muted()),
+                ),
+        )
+        .child(el().w_full().h(1.0).my(2.0).fill(c_border()))
+        .child(if sheet.col_count <= 14 {
+            list.w_full()
+        } else {
+            el().w_full().h(260.0).child(list.scroll(ScrollSpec::default()).w_full().h_full())
+        })
+        .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(2.0)
+                .gap(6.0)
+                .child(bs_small_chip("col-show-all", "Show All").on_press(|s: &mut AppState| s.show_all_cols()))
+                .child(bs_small_chip("col-hide-empty", "Hide Empty").on_press(|s: &mut AppState| s.hide_empty_cols())),
+        )
+}
+
+// ── Summary Footer Picker Popover ─────────────────────────────────────────────
+
+fn summary_menu_popover(s: &AppState) -> El {
+    let col = s.summary_menu_col;
+    let cur = s.workbook.active().col_summaries.get(&col).copied().unwrap_or(SummaryKind::None);
+    let mut m = menu_card("summary-menu", 162.0)
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            el().px(10.0).py(4.0).child(
+                text(format!("Col {} Summary", col_to_letters(col)))
+                    .font(ui_style(10.6, 600.0, false, false))
+                    .color(c_text_muted()),
+            ),
+        );
+    for &kind in SummaryKind::ALL {
+        let active = kind == cur;
+        m = m.child(
+            menu_item_owned(format!("sum-opt-{}", kind.label()), kind.label().to_string(), active)
+                .on_press(move |s: &mut AppState| s.set_col_summary(col, kind)),
+        );
+    }
+    m
+}
+
+// ── Excel Page Setup & Scaling Popover ────────────────────────────────────────
+
+fn page_setup_popover(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let setup = &sheet.page_setup;
+    let (vis_cols, vis_rows_vec) = s.effective_print_bounds();
+    let vis_rows = vis_rows_vec.len() + usize::from(s.show_summary_footer);
+    let layout = sheet.page_layout(&vis_cols, vis_rows);
+    let area_lbl = setup.print_area_a1().unwrap_or_else(|| "Entire sheet".into());
+
+    let is_pct = matches!(setup.scale_mode, PageScaleMode::Percent(_));
+    let is_1x1 = matches!(setup.scale_mode, PageScaleMode::FitTo { width_pages: Some(1), height_pages: Some(1) });
+    let is_1xauto = matches!(setup.scale_mode, PageScaleMode::FitTo { width_pages: Some(1), height_pages: None });
+    let is_fit = matches!(setup.scale_mode, PageScaleMode::FitTo { .. });
+
+    let eff_lbl = format!(
+        "Effective scale: {}%  ·  {}×{} pages ({} total)",
+        layout.effective_pct(),
+        layout.pages_wide,
+        layout.pages_tall,
+        layout.total_pages()
+    );
+
+    menu_card("page-setup-menu", 300.0)
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(4.0)
+                .justify_between()
+                .items_center()
+                .child(
+                    text("Page Setup & Scaling")
+                        .font(ui_style(11.4, 700.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    text(setup.scale_mode.short_label())
+                        .font(ui_style(10.8, 650.0, false, true))
+                        .color(c_accent()),
+                ),
+        )
+        .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+        // Scaling quick presets
+        .child(
+            el().px(10.0).py(2.0).child(
+                text("Scaling Presets")
+                    .font(ui_style(10.2, 600.0, false, false))
+                    .color(c_text_muted()),
+            ),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(3.0)
+                .gap(5.0)
+                .child(
+                    bs_pill_chip("ps-1x1", "1 Page", is_1x1)
+                        .on_press(|s: &mut AppState| s.set_page_fit(Some(1), Some(1))),
+                )
+                .child(
+                    bs_pill_chip("ps-1xauto", "1 × Auto", is_1xauto)
+                        .on_press(|s: &mut AppState| s.set_page_fit(Some(1), None)),
+                )
+                .child(
+                    bs_pill_chip("ps-1xx", "1 × X", matches!(setup.scale_mode, PageScaleMode::FitTo { width_pages: Some(1), height_pages: Some(h) } if h > 1))
+                        .on_press(|s: &mut AppState| {
+                            let h = s.page_fit_h.max(2);
+                            s.set_page_fit(Some(1), Some(h));
+                        }),
+                )
+                .child(
+                    bs_pill_chip("ps-100", "100%", matches!(setup.scale_mode, PageScaleMode::Percent(100)))
+                        .on_press(|s: &mut AppState| s.set_page_scale_pct(100)),
+                ),
+        )
+        // Custom Fit To X × Y pages (e.g. 1 × X, X × 7)
+        .child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(4.0)
+                .gap(6.0)
+                .items_center()
+                .justify_between()
+                .child(
+                    text("Fit to:")
+                        .font(ui_style(11.0, if is_fit { 650.0 } else { 450.0 }, false, false))
+                        .color(if is_fit { c_accent_text() } else { c_text_primary() }),
+                )
+                .child(
+                    row()
+                        .gap(4.0)
+                        .items_center()
+                        .child(ps_step_btn("ps-w-dec", "−").on_press(|s: &mut AppState| s.adjust_page_fit_w(-1)))
+                        .child(
+                            text(format!("{}", s.page_fit_w))
+                                .font(ui_style(11.4, 650.0, false, true))
+                                .color(c_text_primary()),
+                        )
+                        .child(ps_step_btn("ps-w-inc", "+").on_press(|s: &mut AppState| s.adjust_page_fit_w(1)))
+                        .child(text("wide  ×").font(ui_style(10.4, 500.0, false, false)).color(c_text_muted()))
+                        .child(ps_step_btn("ps-h-dec", "−").on_press(|s: &mut AppState| s.adjust_page_fit_h(-1)))
+                        .child(
+                            text(format!("{}", s.page_fit_h))
+                                .font(ui_style(11.4, 650.0, false, true))
+                                .color(c_text_primary()),
+                        )
+                        .child(ps_step_btn("ps-h-inc", "+").on_press(|s: &mut AppState| s.adjust_page_fit_h(1)))
+                        .child(text("tall").font(ui_style(10.4, 500.0, false, false)).color(c_text_muted())),
+                ),
+        )
+        // Custom Scale %
+        .child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(4.0)
+                .gap(6.0)
+                .items_center()
+                .justify_between()
+                .child(
+                    text("Scale %:")
+                        .font(ui_style(11.0, if is_pct { 650.0 } else { 450.0 }, false, false))
+                        .color(if is_pct { c_accent_text() } else { c_text_primary() }),
+                )
+                .child(
+                    row()
+                        .gap(4.0)
+                        .items_center()
+                        .child(ps_step_btn("ps-pct-dec", "−").on_press(|s: &mut AppState| s.adjust_page_scale_pct(-5)))
+                        .child(
+                            text(format!("{}%", layout.effective_pct()))
+                                .font(ui_style(11.4, 650.0, false, true))
+                                .color(c_text_primary()),
+                        )
+                        .child(ps_step_btn("ps-pct-inc", "+").on_press(|s: &mut AppState| s.adjust_page_scale_pct(5)))
+                        .child(bs_small_chip("ps-50", "50%").on_press(|s: &mut AppState| s.set_page_scale_pct(50)))
+                        .child(bs_small_chip("ps-75", "75%").on_press(|s: &mut AppState| s.set_page_scale_pct(75))),
+                ),
+        )
+        // Live feedback pill
+        .child(
+            el()
+                .w_full()
+                .px(8.0)
+                .py(4.0)
+                .child(
+                    el()
+                        .w_full()
+                        .px(8.0)
+                        .py(5.0)
+                        .radius(5.0)
+                        .fill(c_accent_pill())
+                        .child(
+                            text(eff_lbl)
+                                .font(ui_style(10.4, 600.0, false, true))
+                                .color(c_accent_text()),
+                        ),
+                ),
+        )
+        .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+        // Orientation & Paper
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(2.0)
+                .gap(5.0)
+                .child(
+                    bs_pill_chip("ps-port", "Portrait", setup.orientation == PageOrientation::Portrait)
+                        .on_press(|s: &mut AppState| s.set_page_orientation(PageOrientation::Portrait)),
+                )
+                .child(
+                    bs_pill_chip("ps-land", "Landscape", setup.orientation == PageOrientation::Landscape)
+                        .on_press(|s: &mut AppState| s.set_page_orientation(PageOrientation::Landscape)),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(2.0)
+                .gap(4.0)
+                .child(bs_pill_chip("ps-ltr", "Letter", setup.paper == PaperSize::Letter).on_press(|s: &mut AppState| s.set_page_paper(PaperSize::Letter)))
+                .child(bs_pill_chip("ps-lgl", "Legal", setup.paper == PaperSize::Legal).on_press(|s: &mut AppState| s.set_page_paper(PaperSize::Legal)))
+                .child(bs_pill_chip("ps-a4", "A4", setup.paper == PaperSize::A4).on_press(|s: &mut AppState| s.set_page_paper(PaperSize::A4)))
+                .child(bs_pill_chip("ps-tab", "Tabloid", setup.paper == PaperSize::Tabloid).on_press(|s: &mut AppState| s.set_page_paper(PaperSize::Tabloid))),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(2.0)
+                .gap(4.0)
+                .child(bs_pill_chip("ps-mn", "Narrow", setup.margins == PageMargins::Narrow).on_press(|s: &mut AppState| s.set_page_margins(PageMargins::Narrow)))
+                .child(bs_pill_chip("ps-mm", "Normal", setup.margins == PageMargins::Normal).on_press(|s: &mut AppState| s.set_page_margins(PageMargins::Normal)))
+                .child(bs_pill_chip("ps-mw", "Wide", setup.margins == PageMargins::Wide).on_press(|s: &mut AppState| s.set_page_margins(PageMargins::Wide))),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(3.0)
+                .gap(5.0)
+                .child(bs_pill_chip("ps-grid", "Gridlines", setup.show_gridlines).on_press(|s: &mut AppState| s.toggle_page_gridlines()))
+                .child(bs_pill_chip("ps-hdr", "Repeat Hdr", setup.repeat_header_row).on_press(|s: &mut AppState| s.toggle_page_repeat_header()))
+                .child(bs_pill_chip("ps-pb", "Breaks", s.show_page_breaks).on_press(|s: &mut AppState| s.toggle_page_breaks())),
+        )
+        .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+        // Print Area selector
+        .child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(3.0)
+                .gap(5.0)
+                .items_center()
+                .justify_between()
+                .child(
+                    col()
+                        .gap(1.0)
+                        .child(text("Print Area").font(ui_style(10.2, 600.0, false, false)).color(c_text_muted()))
+                        .child(
+                            text(area_lbl)
+                                .font(ui_style(11.0, 650.0, false, true))
+                                .color(if setup.print_area.is_some() { c_accent_text() } else { c_text_primary() }),
+                        ),
+                )
+                .child(
+                    row()
+                        .gap(4.0)
+                        .items_center()
+                        .child(
+                            bs_pill_chip("ps-set-area", "Set Selection", setup.print_area.is_some())
+                                .on_press(|s: &mut AppState| s.set_print_area_from_selection()),
+                        )
+                        .child(
+                            bs_small_chip("ps-clr-area", "Clear")
+                                .on_press(|s: &mut AppState| s.clear_print_area()),
+                        ),
+                ),
+        )
+        .child(el().w_full().h(1.0).my(3.0).fill(c_border()))
+        .child(
+            row()
+                .w_full()
+                .px(8.0)
+                .py(2.0)
+                .gap(6.0)
+                .child(
+                    el()
+                        .key("ps-open-preview")
+                        .grow(1.0)
+                        .h(26.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(c_accent())
+                        .hover(c_accent_dark())
+                        .on_press(|s: &mut AppState| s.open_print_preview())
+                        .child(text("Print Preview").font(ui_style(11.0, 650.0, false, false)).color(Color::srgb(0xFFFFFF))),
+                )
+                .child(
+                    el()
+                        .key("ps-export-html")
+                        .grow(1.0)
+                        .h(26.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_ribbon_divider())
+                        .hover(c_accent_pill())
+                        .on_press(|s: &mut AppState| s.export_print_html())
+                        .child(text("Export HTML").font(ui_style(11.0, 600.0, false, false)).color(c_text_primary())),
+                ),
+        )
+}
+
+fn bs_small_chip(key: &'static str, label: &'static str) -> El {
+    el()
+        .key(key)
+        .h(22.0)
+        .px(7.0)
+        .center()
+        .radius(4.0)
+        .fill(c_ribbon_bg())
+        .border(1.0, c_ribbon_divider())
+        .hover(c_accent_pill())
+        .child(text(label).font(ui_style(10.4, 550.0, false, false)).color(c_text_primary()))
+}
+
+fn bs_pill_chip(key: &'static str, label: &'static str, active: bool) -> El {
+    el()
+        .key(key)
+        .h(22.0)
+        .px(7.0)
+        .center()
+        .radius(4.0)
+        .fill(if active { c_accent_pill() } else { c_ribbon_bg() })
+        .border(1.0, if active { c_accent() } else { c_ribbon_divider() })
+        .hover(c_accent_pill())
+        .child(
+            text(label)
+                .font(ui_style(10.4, if active { 650.0 } else { 500.0 }, false, false))
+                .color(if active { c_accent_text() } else { c_text_primary() }),
+        )
+}
+
+fn ps_step_btn(key: &'static str, label: &'static str) -> El {
+    el()
+        .key(key)
+        .size(20.0, 20.0)
+        .center()
+        .radius(4.0)
+        .fill(c_ribbon_bg())
+        .border(1.0, c_ribbon_divider())
+        .hover(c_accent_pill())
+        .child(text(label).font(ui_style(12.0, 700.0, false, false)).color(c_text_primary()))
+}
+
+// ── Full-Pane Scaled Print Preview ────────────────────────────────────────────
+
+fn print_preview_overlay(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let (vis_cols, vis_rows) = s.effective_print_bounds();
+    let data_rows: Vec<usize> = vis_rows.iter().copied().filter(|&r| r > 0).collect();
+    let cond_map = sheet.eval_cond_formats(&data_rows);
+    let setup = &sheet.page_setup;
+    let area_tag = setup
+        .print_area_a1()
+        .map(|a| format!(" · Area {a}"))
+        .unwrap_or_default();
+    let layout = sheet.page_layout(&vis_cols, vis_rows.len() + usize::from(s.show_summary_footer));
+    let total_pages = layout.total_pages();
+    let p_idx = s.preview_page_idx.min(total_pages.saturating_sub(1));
+    let cols_per_row_page = layout.col_slices.len().max(1);
+    let rp = p_idx / cols_per_row_page;
+    let cp = p_idx % cols_per_row_page;
+    let (rs, re) = layout.row_slices.get(rp).copied().unwrap_or((0, vis_rows.len()));
+    let (cs, ce) = layout.col_slices.get(cp).copied().unwrap_or((0, vis_cols.len()));
+    let slice_cols = &vis_cols[cs.min(vis_cols.len())..ce.min(vis_cols.len())];
+    let slice_rows = &vis_rows[rs.min(vis_rows.len())..re.min(vis_rows.len())];
+
+    let toolbar = row()
+        .key("preview-toolbar")
+        .w_full()
+        .h(46.0)
+        .px(14.0)
+        .gap(8.0)
+        .items_center()
+        .justify_between()
+        .fill(c_chrome_bg())
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(
+                    row()
+                        .key("preview-close")
+                        .h(28.0)
+                        .px(10.0)
+                        .gap(5.0)
+                        .items_center()
+                        .radius(6.0)
+                        .fill(c_chrome_hover())
+                        .hover(c_accent_dark())
+                        .on_press(|s: &mut AppState| s.close_print_preview())
+                        .child(icon(&icons::CHEVRON_LEFT, 12.0).color(Color::srgb(0xFFFFFF)))
+                        .child(text("Back to Sheet").font(ui_style(11.6, 600.0, false, false)).color(Color::srgb(0xFFFFFF))),
+                )
+                .child(
+                    text(format!("{} · {} ({}%){area_tag}", sheet.title, setup.scale_mode.short_label(), layout.effective_pct()))
+                        .font(ui_style(12.2, 600.0, false, false))
+                        .color(Color::srgb(0xFFFFFF)),
+                ),
+        )
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(bs_pill_chip("pv-1p", "1 Page", matches!(setup.scale_mode, PageScaleMode::FitTo { width_pages: Some(1), height_pages: Some(1) }))
+                    .on_press(|s: &mut AppState| s.set_page_fit(Some(1), Some(1))))
+                .child(bs_pill_chip("pv-1xa", "1×Auto", matches!(setup.scale_mode, PageScaleMode::FitTo { width_pages: Some(1), height_pages: None }))
+                    .on_press(|s: &mut AppState| s.set_page_fit(Some(1), None)))
+                .child(bs_pill_chip("pv-port", "Portrait", setup.orientation == PageOrientation::Portrait)
+                    .on_press(|s: &mut AppState| s.set_page_orientation(PageOrientation::Portrait)))
+                .child(bs_pill_chip("pv-land", "Landscape", setup.orientation == PageOrientation::Landscape)
+                    .on_press(|s: &mut AppState| s.set_page_orientation(PageOrientation::Landscape)))
+                .child(bs_small_chip("pv-prev", "Prev").on_press(move |s: &mut AppState| s.preview_step(-1, total_pages)))
+                .child(
+                    text(format!("{} / {}", p_idx + 1, total_pages))
+                        .font(ui_style(11.2, 600.0, false, true))
+                        .color(Color::srgb(0xFFFFFF)),
+                )
+                .child(bs_small_chip("pv-next", "Next").on_press(move |s: &mut AppState| s.preview_step(1, total_pages)))
+                .child(
+                    el()
+                        .key("pv-export-html")
+                        .h(26.0)
+                        .px(10.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(Color::srgb(0xFFFFFF))
+                        .hover(c_accent_pill())
+                        .on_press(|s: &mut AppState| s.export_print_html())
+                        .child(text("Export HTML").font(ui_style(11.0, 650.0, false, false)).color(c_accent())),
+                ),
+        );
+
+    // Paper canvas scaled proportionally to fit cleanly inside viewport height
+    let aspect = (layout.page_h_pt / layout.page_w_pt).clamp(0.5, 1.8);
+    let max_h = 590.0_f32;
+    let base_w = if setup.orientation == PageOrientation::Landscape { 780.0 } else { 520.0 };
+    let (paper_w, paper_h) = if base_w * aspect > max_h {
+        (max_h / aspect, max_h)
+    } else {
+        (base_w, base_w * aspect)
+    };
+    let visual_scale = (paper_w / layout.page_w_pt) * 0.75 * layout.effective_scale;
+    let margin_pad = (layout.margin_x_pt / layout.page_w_pt * paper_w).clamp(16.0, 56.0);
+    let pv_row_h = (22.0 * visual_scale.clamp(0.45, 1.15)).max(13.0);
+    let pv_font = (11.0 * visual_scale.clamp(0.45, 1.1)).max(7.0);
+    let border_w = if setup.show_gridlines { 0.8 } else { 0.0 };
+
+    let mut table = col().w_full().border(border_w, Color::srgb(0xD7DCD8));
+    if setup.repeat_header_row && rs > 0 {
+        if let Some(&hr) = vis_rows.first() {
+            let mut hrow = row().w_full().h(pv_row_h).fill(Color::srgb(0xF1F3F1));
+            for &c in slice_cols {
+                let cw = sheet.col_width(c) * visual_scale;
+                let txt = sheet.display_text(CellPos::new(c, hr));
+                hrow = hrow.child(
+                    el()
+                        .w(cw)
+                        .h(pv_row_h)
+                        .px(4.0)
+                        .items_center()
+                        .border_sides([0.0, border_w, border_w, 0.0], Color::srgb(0xD7DCD8))
+                        .child(text(txt).font(ui_style(pv_font, 650.0, false, false)).color(Color::srgb(0x1F2320)).truncate()),
+                );
+            }
+            table = table.child(hrow);
+        }
+    }
+
+    for &r in slice_rows {
+        let mut trow = row().w_full().h(pv_row_h);
+        for &c in slice_cols {
+            let pos = CellPos::new(c, r);
+            let cw = sheet.col_width(c) * visual_scale;
+            let st = sheet.get_style(pos);
+            let cond = cond_map.get(&pos).copied().unwrap_or_default();
+            let bg = cond.bg_color.or(st.fill_color).map(Color::srgb).unwrap_or(Color::srgb(0xFFFFFF));
+            let fg = cond.text_color.or(st.text_color).map(Color::srgb).unwrap_or(Color::srgb(0x1F2320));
+            let txt = sheet.display_text(pos);
+            let mut cell = el()
+                .w(cw)
+                .h(pv_row_h)
+                .px(4.0)
+                .items_center()
+                .fill(bg)
+                .border_sides([0.0, border_w, border_w, 0.0], Color::srgb(0xD7DCD8));
+            cell = match sheet.effective_align(pos) {
+                HAlign::Right => cell.justify_end(),
+                HAlign::Center => cell.justify_center(),
+                _ => cell.justify_start(),
+            };
+            if let Some((frac, bar_hex)) = cond.data_bar {
+                let br = ((bar_hex >> 16) & 0xFF) as u8;
+                let bg_c = ((bar_hex >> 8) & 0xFF) as u8;
+                let bb = (bar_hex & 0xFF) as u8;
+                cell = cell.child(
+                    el()
+                        .w(((cw - 3.0) * frac).max(2.0))
+                        .h((pv_row_h - 4.0).max(6.0))
+                        .fill(Color::srgba_u8(br, bg_c, bb, 0x3A))
+                        .absolute(1.5, 2.0),
+                );
+            }
+            cell = cell.child(
+                text(txt)
+                    .font(ui_style(pv_font, if st.bold { 650.0 } else { 400.0 }, st.italic, true))
+                    .color(fg)
+                    .truncate(),
+            );
+            trow = trow.child(cell);
+        }
+        table = table.child(trow);
+    }
+
+    if s.show_summary_footer && re >= vis_rows.len() {
+        let mut frow = row().w_full().h(pv_row_h).fill(Color::srgb(0xEDF4EE)).border_sides([1.5, 0.0, 0.0, 0.0], c_accent());
+        for &c in slice_cols {
+            let cw = sheet.col_width(c) * visual_scale;
+            let kind = sheet.col_summaries.get(&c).copied().unwrap_or(SummaryKind::None);
+            let txt = sheet.format_summary_cell(c, kind, &data_rows);
+            frow = frow.child(
+                el()
+                    .w(cw)
+                    .h(pv_row_h)
+                    .px(4.0)
+                    .items_center()
+                    .justify_end()
+                    .border_sides([0.0, border_w, 0.0, 0.0], Color::srgb(0xD7DCD8))
+                    .child(text(txt).font(ui_style(pv_font, 650.0, false, true)).color(c_accent_text()).truncate()),
+            );
+        }
+        table = table.child(frow);
+    }
+
+    let paper = col()
+        .key("preview-paper")
+        .w(paper_w)
+        .min_h(paper_h)
+        .padding(margin_pad)
+        .gap(8.0)
+        .fill(Color::srgb(0xFFFFFF))
+        .border(1.0, Color::srgb(0xCBD2CE))
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .child(text(&sheet.title).font(ui_style(10.0, 600.0, false, false)).color(Color::srgb(0x6B726D)))
+                .child(
+                    text(format!(
+                        "Page {} of {} · {} ({:.0}%)",
+                        p_idx + 1,
+                        total_pages,
+                        setup.paper.label(),
+                        layout.effective_scale * 100.0
+                    ))
+                    .font(ui_style(9.6, 500.0, false, true))
+                    .color(Color::srgb(0x6B726D)),
+                ),
+        )
+        .child(table);
+
+    col()
+        .key("print-preview-overlay")
+        .w_full()
+        .h_full()
+        .fill(Color::srgb(0x5A6360))
+        .child(toolbar)
+        .child(
+            col()
+                .grow(1.0)
+                .w_full()
+                .center()
+                .padding(20.0)
+                .child(paper),
         )
 }

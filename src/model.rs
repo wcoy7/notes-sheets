@@ -1,9 +1,10 @@
 use crate::formula::{
-    CalcError, CellPos, CellResolver, Value, eval_formula, format_plain_number, parse_numeric_text,
-    remap_formula_columns, shift_formula_refs,
+    CalcError, CellPos, CellResolver, Value, col_to_letters, eval_formula, format_plain_number,
+    parse_numeric_text, remap_formula_columns, shift_formula_refs,
 };
+use crate::page_setup::{PageLayoutResult, PageSetup, compute_page_layout};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -80,10 +81,20 @@ pub enum HAlign {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum VAlign {
+    Top,
+    #[default]
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CellStyle {
     pub bold: bool,
     pub italic: bool,
     pub align: HAlign,
+    #[serde(default)]
+    pub valign: VAlign,
     pub format: NumberFormat,
     /// sRGB hex 0xRRGGBB
     pub text_color: Option<u32>,
@@ -237,6 +248,77 @@ mod cells_serde {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CondFormatKind {
+    GreaterThan(f64),
+    LessThan(f64),
+    Between(f64, f64),
+    Contains(String),
+    Duplicates,
+    TopN(usize),
+    DataBar { color: u32 },
+    ColorScale { min_color: u32, mid_color: u32, max_color: u32 },
+    IconSet,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CondFormatRule {
+    pub id: u64,
+    pub col: usize,
+    pub kind: CondFormatKind,
+    #[serde(default)]
+    pub bg_color: Option<u32>,
+    #[serde(default)]
+    pub text_color: Option<u32>,
+}
+
+/// Computed per-cell conditional formatting visual overrides.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CondStyle {
+    pub bg_color: Option<u32>,
+    pub text_color: Option<u32>,
+    /// (fraction 0..=1, sRGB hex)
+    pub data_bar: Option<(f32, u32)>,
+    /// sRGB hex dot for icon sets
+    pub icon_color: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SummaryKind {
+    #[default]
+    None,
+    Sum,
+    Avg,
+    Count,
+    Min,
+    Max,
+    Distinct,
+}
+
+impl SummaryKind {
+    pub const ALL: &'static [SummaryKind] = &[
+        SummaryKind::None,
+        SummaryKind::Sum,
+        SummaryKind::Avg,
+        SummaryKind::Count,
+        SummaryKind::Min,
+        SummaryKind::Max,
+        SummaryKind::Distinct,
+    ];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            SummaryKind::None => "None",
+            SummaryKind::Sum => "Sum",
+            SummaryKind::Avg => "Average",
+            SummaryKind::Count => "Count",
+            SummaryKind::Min => "Min",
+            SummaryKind::Max => "Max",
+            SummaryKind::Distinct => "Distinct",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Sheet {
     pub id: u64,
@@ -252,6 +334,14 @@ pub struct Sheet {
     pub cells: BTreeMap<CellPos, Cell>,
     #[serde(default)]
     pub charts: Vec<ChartSpec>,
+    #[serde(default)]
+    pub cond_formats: Vec<CondFormatRule>,
+    #[serde(default)]
+    pub col_summaries: BTreeMap<usize, SummaryKind>,
+    #[serde(default)]
+    pub hidden_cols: BTreeSet<usize>,
+    #[serde(default)]
+    pub page_setup: PageSetup,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
 }
@@ -338,6 +428,10 @@ impl Sheet {
             col_widths: vec![118.0; col_count],
             cells: BTreeMap::new(),
             charts: Vec::new(),
+            cond_formats: Vec::new(),
+            col_summaries: BTreeMap::new(),
+            hidden_cols: BTreeSet::new(),
+            page_setup: PageSetup::default(),
             values: HashMap::new(),
         };
         sheet.recalc();
@@ -564,6 +658,19 @@ impl Sheet {
             next.insert(CellPos::new(new_col, pos.row), cell);
         }
         self.cells = next;
+        for r in &mut self.cond_formats {
+            if r.col >= at {
+                r.col += 1;
+            }
+        }
+        self.col_summaries = std::mem::take(&mut self.col_summaries)
+            .into_iter()
+            .map(|(c, k)| (if c >= at { c + 1 } else { c }, k))
+            .collect();
+        self.hidden_cols = std::mem::take(&mut self.hidden_cols)
+            .into_iter()
+            .map(|c| if c >= at { c + 1 } else { c })
+            .collect();
         self.recalc();
     }
 
@@ -587,6 +694,36 @@ impl Sheet {
             next.insert(CellPos::new(new_col, pos.row), cell);
         }
         self.cells = next;
+        self.cond_formats.retain_mut(|r| {
+            if r.col == at {
+                false
+            } else {
+                if r.col > at {
+                    r.col -= 1;
+                }
+                true
+            }
+        });
+        self.col_summaries = std::mem::take(&mut self.col_summaries)
+            .into_iter()
+            .filter_map(|(c, k)| {
+                if c == at {
+                    None
+                } else {
+                    Some((if c > at { c - 1 } else { c }, k))
+                }
+            })
+            .collect();
+        self.hidden_cols = std::mem::take(&mut self.hidden_cols)
+            .into_iter()
+            .filter_map(|c| {
+                if c == at {
+                    None
+                } else {
+                    Some(if c > at { c - 1 } else { c })
+                }
+            })
+            .collect();
         self.recalc();
     }
 
@@ -664,10 +801,344 @@ impl Sheet {
             next.insert(CellPos::new(nc, pos.row), cell);
         }
         self.cells = next;
+        for r in &mut self.cond_formats {
+            r.col = remap_col(r.col);
+        }
+        self.col_summaries = std::mem::take(&mut self.col_summaries)
+            .into_iter()
+            .map(|(c, k)| (remap_col(c), k))
+            .collect();
+        self.hidden_cols = std::mem::take(&mut self.hidden_cols)
+            .into_iter()
+            .map(&remap_col)
+            .collect();
         self.recalc();
     }
 
-    /// Captures all data rows (`1..=last_data_row`) for 3-state sort restoration.
+    pub fn visible_cols(&self) -> Vec<usize> {
+        let mut cols: Vec<usize> = (0..self.col_count)
+            .filter(|c| !self.hidden_cols.contains(c))
+            .collect();
+        if cols.is_empty() && self.col_count > 0 {
+            cols.push(0);
+        }
+        cols
+    }
+
+    pub fn col_has_any_data(&self, col: usize) -> bool {
+        self.cells
+            .iter()
+            .any(|(pos, cell)| pos.col == col && !cell.raw.trim().is_empty())
+    }
+
+    /// Computes (sum, avg, count, min, max, distinct) over `rows` for `col`.
+    pub fn col_stats_for_rows(&self, col: usize, rows: &[usize]) -> (f64, f64, usize, f64, f64, usize) {
+        let mut sum = 0.0_f64;
+        let mut count_num = 0usize;
+        let mut min_v = f64::INFINITY;
+        let mut max_v = f64::NEG_INFINITY;
+        let mut distinct: HashSet<String> = HashSet::new();
+        for &r in rows {
+            let pos = CellPos::new(col, r);
+            let disp = self.display_text(pos).trim().to_string();
+            if !disp.is_empty() {
+                distinct.insert(disp.to_ascii_lowercase());
+            }
+            if let Ok(n) = self.get_value(pos).to_number() {
+                if n.is_finite() {
+                    sum += n;
+                    count_num += 1;
+                    min_v = min_v.min(n);
+                    max_v = max_v.max(n);
+                }
+            }
+        }
+        let avg = if count_num > 0 { sum / count_num as f64 } else { 0.0 };
+        if count_num == 0 {
+            min_v = 0.0;
+            max_v = 0.0;
+        }
+        (sum, avg, count_num, min_v, max_v, distinct.len())
+    }
+
+    pub fn default_summary_for_col(&self, col: usize, rows: &[usize]) -> SummaryKind {
+        let (_sum, _avg, count_num, _min, _max, distinct) = self.col_stats_for_rows(col, rows);
+        if count_num > 0 {
+            SummaryKind::Sum
+        } else if distinct > 0 {
+            SummaryKind::Count
+        } else {
+            SummaryKind::None
+        }
+    }
+
+    pub fn format_summary_cell(&self, col: usize, kind: SummaryKind, rows: &[usize]) -> String {
+        if kind == SummaryKind::None {
+            return String::new();
+        }
+        let (sum, avg, count_num, min_v, max_v, distinct) = self.col_stats_for_rows(col, rows);
+        let fmt = self.get_style(CellPos::new(col, 1)).format;
+        let fmt_num = |n: f64| match fmt {
+            NumberFormat::Currency => format!("${n:.2}"),
+            NumberFormat::Percent => format!("{:.1}%", n * 100.0),
+            NumberFormat::Integer => format!("{n:.0}"),
+            _ => format_plain_number(n),
+        };
+        match kind {
+            SummaryKind::None => String::new(),
+            SummaryKind::Sum => if count_num > 0 { format!("Σ {}", fmt_num(sum)) } else { "—".into() },
+            SummaryKind::Avg => if count_num > 0 { format!("x̄ {}", fmt_num(avg)) } else { "—".into() },
+            SummaryKind::Count => {
+                let non_empty = rows
+                    .iter()
+                    .filter(|&&r| !self.display_text(CellPos::new(col, r)).trim().is_empty())
+                    .count();
+                format!("# {non_empty}")
+            }
+            SummaryKind::Min => if count_num > 0 { format!("↓ {}", fmt_num(min_v)) } else { "—".into() },
+            SummaryKind::Max => if count_num > 0 { format!("↑ {}", fmt_num(max_v)) } else { "—".into() },
+            SummaryKind::Distinct => format!("◈ {distinct}"),
+        }
+    }
+
+    /// Evaluates all conditional formatting rules over `data_rows` once per frame.
+    pub fn eval_cond_formats(&self, data_rows: &[usize]) -> HashMap<CellPos, CondStyle> {
+        let mut out: HashMap<CellPos, CondStyle> = HashMap::new();
+        if self.cond_formats.is_empty() || data_rows.is_empty() {
+            return out;
+        }
+        for rule in &self.cond_formats {
+            let col = rule.col;
+            if col >= self.col_count {
+                continue;
+            }
+            match &rule.kind {
+                CondFormatKind::DataBar { color } => {
+                    let nums: Vec<(usize, f64)> = data_rows
+                        .iter()
+                        .filter_map(|&r| {
+                            self.get_value(CellPos::new(col, r))
+                                .to_number()
+                                .ok()
+                                .filter(|n| n.is_finite())
+                                .map(|n| (r, n))
+                        })
+                        .collect();
+                    let max_abs = nums
+                        .iter()
+                        .map(|(_, n)| n.abs())
+                        .fold(0.0_f64, f64::max);
+                    if max_abs > 0.0 {
+                        for (r, n) in nums {
+                            let frac = (n.abs() / max_abs).clamp(0.02, 1.0) as f32;
+                            out.entry(CellPos::new(col, r)).or_default().data_bar = Some((frac, *color));
+                        }
+                    }
+                }
+                CondFormatKind::ColorScale { min_color, mid_color, max_color } => {
+                    let nums: Vec<(usize, f64)> = data_rows
+                        .iter()
+                        .filter_map(|&r| {
+                            self.get_value(CellPos::new(col, r))
+                                .to_number()
+                                .ok()
+                                .filter(|n| n.is_finite())
+                                .map(|n| (r, n))
+                        })
+                        .collect();
+                    if let (Some(&(_, _)), true) = (nums.first(), nums.len() >= 1) {
+                        let min_v = nums.iter().map(|(_, n)| *n).fold(f64::INFINITY, f64::min);
+                        let max_v = nums.iter().map(|(_, n)| *n).fold(f64::NEG_INFINITY, f64::max);
+                        let span = (max_v - min_v).max(1e-9);
+                        for (r, n) in nums {
+                            let t = ((n - min_v) / span).clamp(0.0, 1.0) as f32;
+                            let rgb = if t < 0.5 {
+                                lerp_rgb(*min_color, *mid_color, t * 2.0)
+                            } else {
+                                lerp_rgb(*mid_color, *max_color, (t - 0.5) * 2.0)
+                            };
+                            let entry = out.entry(CellPos::new(col, r)).or_default();
+                            entry.bg_color = Some(rgb);
+                            entry.text_color = Some(0x1F2320);
+                        }
+                    }
+                }
+                CondFormatKind::IconSet => {
+                    let nums: Vec<(usize, f64)> = data_rows
+                        .iter()
+                        .filter_map(|&r| {
+                            self.get_value(CellPos::new(col, r))
+                                .to_number()
+                                .ok()
+                                .filter(|n| n.is_finite())
+                                .map(|n| (r, n))
+                        })
+                        .collect();
+                    if !nums.is_empty() {
+                        let min_v = nums.iter().map(|(_, n)| *n).fold(f64::INFINITY, f64::min);
+                        let max_v = nums.iter().map(|(_, n)| *n).fold(f64::NEG_INFINITY, f64::max);
+                        let span = (max_v - min_v).max(1e-9);
+                        for (r, n) in nums {
+                            let t = (n - min_v) / span;
+                            let icon_rgb = if t >= 0.66 {
+                                0x16A34A // green
+                            } else if t >= 0.33 {
+                                0xD97706 // amber
+                            } else {
+                                0xDC2626 // red
+                            };
+                            out.entry(CellPos::new(col, r)).or_default().icon_color = Some(icon_rgb);
+                        }
+                    }
+                }
+                CondFormatKind::Duplicates => {
+                    let mut counts: HashMap<String, usize> = HashMap::new();
+                    for &r in data_rows {
+                        let k = self.display_text(CellPos::new(col, r)).trim().to_ascii_lowercase();
+                        if !k.is_empty() {
+                            *counts.entry(k).or_default() += 1;
+                        }
+                    }
+                    for &r in data_rows {
+                        let pos = CellPos::new(col, r);
+                        let k = self.display_text(pos).trim().to_ascii_lowercase();
+                        if !k.is_empty() && counts.get(&k).copied().unwrap_or(0) > 1 {
+                            let e = out.entry(pos).or_default();
+                            if rule.bg_color.is_some() { e.bg_color = rule.bg_color; }
+                            if rule.text_color.is_some() { e.text_color = rule.text_color; }
+                        }
+                    }
+                }
+                CondFormatKind::TopN(n) => {
+                    let mut nums: Vec<(usize, f64)> = data_rows
+                        .iter()
+                        .filter_map(|&r| {
+                            self.get_value(CellPos::new(col, r))
+                                .to_number()
+                                .ok()
+                                .filter(|v| v.is_finite())
+                                .map(|v| (r, v))
+                        })
+                        .collect();
+                    nums.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                    for (r, _) in nums.into_iter().take(*n) {
+                        let e = out.entry(CellPos::new(col, r)).or_default();
+                        if rule.bg_color.is_some() { e.bg_color = rule.bg_color; }
+                        if rule.text_color.is_some() { e.text_color = rule.text_color; }
+                    }
+                }
+                CondFormatKind::GreaterThan(thr) => {
+                    for &r in data_rows {
+                        let pos = CellPos::new(col, r);
+                        if self.get_value(pos).to_number().is_ok_and(|v| v > *thr) {
+                            let e = out.entry(pos).or_default();
+                            if rule.bg_color.is_some() { e.bg_color = rule.bg_color; }
+                            if rule.text_color.is_some() { e.text_color = rule.text_color; }
+                        }
+                    }
+                }
+                CondFormatKind::LessThan(thr) => {
+                    for &r in data_rows {
+                        let pos = CellPos::new(col, r);
+                        if self.get_value(pos).to_number().is_ok_and(|v| v < *thr) {
+                            let e = out.entry(pos).or_default();
+                            if rule.bg_color.is_some() { e.bg_color = rule.bg_color; }
+                            if rule.text_color.is_some() { e.text_color = rule.text_color; }
+                        }
+                    }
+                }
+                CondFormatKind::Between(lo, hi) => {
+                    let (a, b) = if lo <= hi { (*lo, *hi) } else { (*hi, *lo) };
+                    for &r in data_rows {
+                        let pos = CellPos::new(col, r);
+                        if self.get_value(pos).to_number().is_ok_and(|v| v >= a && v <= b) {
+                            let e = out.entry(pos).or_default();
+                            if rule.bg_color.is_some() { e.bg_color = rule.bg_color; }
+                            if rule.text_color.is_some() { e.text_color = rule.text_color; }
+                        }
+                    }
+                }
+                CondFormatKind::Contains(needle) => {
+                    let q = needle.trim().to_ascii_lowercase();
+                    if !q.is_empty() {
+                        for &r in data_rows {
+                            let pos = CellPos::new(col, r);
+                            if self.display_text(pos).to_ascii_lowercase().contains(&q) {
+                                let e = out.entry(pos).or_default();
+                                if rule.bg_color.is_some() { e.bg_color = rule.bg_color; }
+                                if rule.text_color.is_some() { e.text_color = rule.text_color; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Parses DevExpress-style Find Panel query supporting `"quoted phrases"`, `AND`/`OR`,
+    /// and `col:value` (header name or column letters).
+    pub fn find_matches(&self, query: &str, rows: &[usize], visible_cols: &[usize]) -> Vec<CellPos> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let or_groups = parse_find_query(q);
+        let mut hits = Vec::new();
+        for &r in rows {
+            for &c in visible_cols {
+                let pos = CellPos::new(c, r);
+                let disp = self.display_text(pos).to_ascii_lowercase();
+                if disp.is_empty() {
+                    continue;
+                }
+                let hdr = self.display_text(CellPos::new(c, 0)).to_ascii_lowercase();
+                let letter = col_to_letters(c).to_ascii_lowercase();
+                let cell_hit = or_groups.iter().any(|terms| {
+                    terms.iter().all(|(col_opt, needle)| {
+                        if let Some(cf) = col_opt {
+                            (hdr.contains(cf) || letter == *cf) && disp.contains(needle)
+                        } else {
+                            disp.contains(needle)
+                        }
+                    })
+                });
+                if cell_hit {
+                    hits.push(pos);
+                }
+            }
+        }
+        hits
+    }
+
+    pub fn row_matches_find(&self, r: usize, query: &str, visible_cols: &[usize]) -> bool {
+        let q = query.trim();
+        if q.is_empty() {
+            return true;
+        }
+        let or_groups = parse_find_query(q);
+        or_groups.iter().any(|terms| {
+            terms.iter().all(|(col_opt, needle)| {
+                visible_cols.iter().any(|&c| {
+                    let hdr = self.display_text(CellPos::new(c, 0)).to_ascii_lowercase();
+                    let letter = col_to_letters(c).to_ascii_lowercase();
+                    if let Some(cf) = col_opt {
+                        if !hdr.contains(cf) && letter != *cf {
+                            return false;
+                        }
+                    }
+                    self.display_text(CellPos::new(c, r))
+                        .to_ascii_lowercase()
+                        .contains(needle)
+                })
+            })
+        })
+    }
+
+    pub fn page_layout(&self, visible_cols: &[usize], visible_rows_count: usize) -> PageLayoutResult {
+        let widths: Vec<f32> = visible_cols.iter().map(|&c| self.col_width(c)).collect();
+        compute_page_layout(&widths, visible_rows_count, 27.0, &self.page_setup)
+    }
     pub fn snapshot_data_rows(&self) -> Vec<Vec<(usize, Cell)>> {
         let last = self.last_data_row();
         let mut out = Vec::with_capacity(last);
@@ -1742,4 +2213,111 @@ mod data_tests {
         assert_eq!(s.display_text(CellPos::new(4, 1)), "1.23E4");
         assert_eq!(s.display_text(CellPos::new(5, 1)), "FALSE");
     }
+
+    #[test]
+    fn cond_formats_find_query_and_summaries_work() {
+        let mut s = Sheet::new(1, "Sales", "Now");
+        s.set_cell(0, 0, "City", CellStyle::default());
+        s.set_cell(1, 0, "Amount", CellStyle::default());
+        s.set_cell(0, 1, "Lisbon", CellStyle::default());
+        s.set_cell(1, 1, "100", CellStyle::default());
+        s.set_cell(0, 2, "Porto", CellStyle::default());
+        s.set_cell(1, 2, "300", CellStyle::default());
+        s.set_cell(0, 3, "Lisbon", CellStyle::default());
+        s.set_cell(1, 3, "500", CellStyle::default());
+        s.recalc();
+
+        let rows = vec![1, 2, 3];
+        let cols = vec![0, 1];
+        assert!(s.row_matches_find(3, "city:lisbon AND 500", &cols));
+        assert!(!s.row_matches_find(1, "city:lisbon AND 500", &cols));
+        assert!(s.row_matches_find(2, "porto OR 500", &cols));
+        assert_eq!(s.find_matches("lisbon", &rows, &cols).len(), 2);
+
+        s.cond_formats.push(CondFormatRule {
+            id: 1, col: 1, kind: CondFormatKind::DataBar { color: 0x236B42 }, bg_color: None, text_color: None,
+        });
+        s.cond_formats.push(CondFormatRule {
+            id: 2, col: 0, kind: CondFormatKind::Duplicates, bg_color: Some(0xFDF1C2), text_color: None,
+        });
+        s.cond_formats.push(CondFormatRule {
+            id: 3, col: 1, kind: CondFormatKind::IconSet, bg_color: None, text_color: None,
+        });
+        let cmap = s.eval_cond_formats(&rows);
+        assert!(cmap[&CellPos::new(1, 3)].data_bar.unwrap().0 > 0.99);
+        assert_eq!(cmap[&CellPos::new(1, 3)].icon_color, Some(0x16A34A));
+        assert_eq!(cmap[&CellPos::new(0, 1)].bg_color, Some(0xFDF1C2));
+        assert!(!cmap.get(&CellPos::new(0, 2)).and_then(|c| c.bg_color).is_some());
+
+        let (sum, avg, cnt, min_v, max_v, dist) = s.col_stats_for_rows(1, &rows);
+        assert_eq!((sum, avg, cnt, min_v, max_v, dist), (900.0, 300.0, 3, 100.0, 500.0, 3));
+        assert_eq!(s.format_summary_cell(1, SummaryKind::Sum, &rows), "Σ 900");
+
+        s.hidden_cols.insert(0);
+        assert!(!s.visible_cols().contains(&0));
+        s.hidden_cols.clear();
+        s.move_column(1, 0);
+        assert_eq!(s.cond_formats[0].col, 0);
+    }
+}
+
+fn lerp_rgb(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |shift: u32| -> u32 {
+        let ca = ((a >> shift) & 0xFF) as f32;
+        let cb = ((b >> shift) & 0xFF) as f32;
+        (ca + (cb - ca) * t).round().clamp(0.0, 255.0) as u32
+    };
+    (mix(16) << 16) | (mix(8) << 8) | mix(0)
+}
+
+fn parse_find_query(query: &str) -> Vec<Vec<(Option<String>, String)>> {
+    // Tokenize honoring "quoted phrases"
+    let mut tokens = Vec::new();
+    let mut chars = query.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if ch == '"' {
+            chars.next();
+            let mut s = String::new();
+            while let Some(c) = chars.next() {
+                if c == '"' { break; }
+                s.push(c);
+            }
+            if !s.is_empty() { tokens.push(s); }
+        } else {
+            let mut s = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() { break; }
+                s.push(c);
+                chars.next();
+            }
+            tokens.push(s);
+        }
+    }
+    let mut groups: Vec<Vec<(Option<String>, String)>> = vec![Vec::new()];
+    for tok in tokens {
+        if tok.eq_ignore_ascii_case("OR") {
+            if !groups.last().is_some_and(|g| g.is_empty()) {
+                groups.push(Vec::new());
+            }
+            continue;
+        }
+        if tok.eq_ignore_ascii_case("AND") {
+            continue;
+        }
+        let lower = tok.to_ascii_lowercase();
+        if let Some((col_part, val_part)) = lower.split_once(':') {
+            if !col_part.is_empty() && !val_part.is_empty() {
+                groups.last_mut().unwrap().push((Some(col_part.to_string()), val_part.to_string()));
+                continue;
+            }
+        }
+        groups.last_mut().unwrap().push((None, lower));
+    }
+    groups.retain(|g| !g.is_empty());
+    groups
 }

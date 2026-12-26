@@ -125,6 +125,9 @@ pub enum CommandId {
     FormatNumber,
     FormatAuto,
     // Alignment
+    AlignTop,
+    AlignMiddle,
+    AlignBottom,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -175,6 +178,17 @@ pub enum CommandId {
     ZebraStriping,
     CycleGridLines,
     CopyWithHeaders,
+    // DevExpress Grid + Excel Page Scaling
+    FindPanel,
+    CondFormatMenu,
+    ToggleSummaryFooter,
+    ColumnChooser,
+    PageSetupMenu,
+    PrintPreview,
+    TogglePageBreaks,
+    SetPrintArea,
+    ClearPrintArea,
+    ExportPrintHtml,
     // Charts & View
     AddChart,
     ToggleCharts,
@@ -218,6 +232,9 @@ impl CommandId {
         CommandId::FormatPercent,
         CommandId::FormatNumber,
         CommandId::FormatAuto,
+        CommandId::AlignTop,
+        CommandId::AlignMiddle,
+        CommandId::AlignBottom,
         CommandId::AlignLeft,
         CommandId::AlignCenter,
         CommandId::AlignRight,
@@ -264,6 +281,16 @@ impl CommandId {
         CommandId::ZebraStriping,
         CommandId::CycleGridLines,
         CommandId::CopyWithHeaders,
+        CommandId::FindPanel,
+        CommandId::CondFormatMenu,
+        CommandId::ToggleSummaryFooter,
+        CommandId::ColumnChooser,
+        CommandId::PageSetupMenu,
+        CommandId::PrintPreview,
+        CommandId::TogglePageBreaks,
+        CommandId::SetPrintArea,
+        CommandId::ClearPrintArea,
+        CommandId::ExportPrintHtml,
         CommandId::AddChart,
         CommandId::ToggleCharts,
         CommandId::NewSheet,
@@ -328,6 +355,9 @@ impl CommandId {
             CommandId::FormatPercent => "Percent (%)",
             CommandId::FormatNumber => "Number (#)",
             CommandId::FormatAuto => "Automatic Format",
+            CommandId::AlignTop => "Top Align",
+            CommandId::AlignMiddle => "Middle Align",
+            CommandId::AlignBottom => "Bottom Align",
             CommandId::AlignLeft => "Align Left",
             CommandId::AlignCenter => "Center",
             CommandId::AlignRight => "Align Right",
@@ -374,6 +404,16 @@ impl CommandId {
             CommandId::ZebraStriping => "Alternating Rows",
             CommandId::CycleGridLines => "Grid Lines Mode",
             CommandId::CopyWithHeaders => "Copy with Headers",
+            CommandId::FindPanel => "Find in Sheet",
+            CommandId::CondFormatMenu => "Conditional Formatting",
+            CommandId::ToggleSummaryFooter => "Summary Footer Row",
+            CommandId::ColumnChooser => "Column Chooser",
+            CommandId::PageSetupMenu => "Page Setup & Scaling",
+            CommandId::PrintPreview => "Print Preview",
+            CommandId::TogglePageBreaks => "Show Page Breaks",
+            CommandId::SetPrintArea => "Set Print Area",
+            CommandId::ClearPrintArea => "Clear Print Area",
+            CommandId::ExportPrintHtml => "Export Printable HTML",
             CommandId::AddChart => "Add Chart",
             CommandId::ToggleCharts => "Show / Hide Charts",
             CommandId::ToggleSidebar => "Toggle Sidebar",
@@ -430,6 +470,9 @@ impl CommandId {
             CommandId::FormatPercent => "Format selection as Percent (12.3%)",
             CommandId::FormatNumber => "Format selection as Number (1,234.56)",
             CommandId::FormatAuto => "Use automatic value formatting",
+            CommandId::AlignTop => "Align cell content to the top",
+            CommandId::AlignMiddle => "Center cell content vertically",
+            CommandId::AlignBottom => "Align cell content to the bottom",
             CommandId::AlignLeft => "Align cell content left",
             CommandId::AlignCenter => "Center cell content horizontally",
             CommandId::AlignRight => "Align cell content right",
@@ -474,6 +517,16 @@ impl CommandId {
             CommandId::MoveColRight => "Swap column right and remap formulas",
             CommandId::ZebraStriping => "Toggle alternating row background tint",
             CommandId::CycleGridLines => "Cycle Both / Horizontal / Vertical / None",
+            CommandId::FindPanel => "Open in-grid search bar (supports AND, OR, quotes, col:value)",
+            CommandId::CondFormatMenu => "Add Data Bars, Color Scales, Icon Sets, and highlight rules",
+            CommandId::ToggleSummaryFooter => "Pin live totals & aggregate row at the bottom of the grid",
+            CommandId::ColumnChooser => "Show or hide individual columns",
+            CommandId::PageSetupMenu => "Set Excel-style page scaling (1 Page, 1×X, X×Y, or %)",
+            CommandId::PrintPreview => "Preview scaled pages before printing or exporting",
+            CommandId::TogglePageBreaks => "Show dashed page break lines on the grid",
+            CommandId::SetPrintArea => "Restrict printing and Print Preview to the selected range",
+            CommandId::ClearPrintArea => "Clear the custom print area and print the whole sheet",
+            CommandId::ExportPrintHtml => "Save a self-contained printable HTML document",
             CommandId::AddChart => "Create a live chart from selection",
             CommandId::ToggleCharts => "Show or hide the charts panel",
             CommandId::ToggleSidebar => "Show or hide the sheets sidebar",
@@ -549,6 +602,9 @@ impl CommandId {
             CommandId::FormatPercent => "%",
             CommandId::FormatNumber => "#",
             CommandId::FormatAuto => "Auto",
+            CommandId::AlignTop => "Top",
+            CommandId::AlignMiddle => "Middle",
+            CommandId::AlignBottom => "Bottom",
             CommandId::AlignLeft => "Left",
             CommandId::AlignCenter => "Center",
             CommandId::AlignRight => "Right",
@@ -595,6 +651,16 @@ impl CommandId {
             CommandId::ZebraStriping => "Zebra",
             CommandId::CycleGridLines => "Grid Lines",
             CommandId::CopyWithHeaders => "Copy w/ Hdr",
+            CommandId::FindPanel => "Find",
+            CommandId::CondFormatMenu => "Cond. Fmt",
+            CommandId::ToggleSummaryFooter => "Totals",
+            CommandId::ColumnChooser => "Columns",
+            CommandId::PageSetupMenu => "Page Setup",
+            CommandId::PrintPreview => "Preview",
+            CommandId::TogglePageBreaks => "Breaks",
+            CommandId::SetPrintArea => "Set Area",
+            CommandId::ClearPrintArea => "Clear Area",
+            CommandId::ExportPrintHtml => "Print HTML",
             CommandId::AddChart => "Add Chart",
             CommandId::ToggleCharts => "Charts",
             CommandId::ToggleSidebar => "Sidebar",
@@ -667,6 +733,9 @@ impl CommandId {
             | CommandId::FormatPercent
             | CommandId::FormatNumber
             | CommandId::FormatAuto
+            | CommandId::AlignTop
+            | CommandId::AlignMiddle
+            | CommandId::AlignBottom
             | CommandId::AlignLeft
             | CommandId::AlignCenter
             | CommandId::AlignRight
@@ -720,9 +789,19 @@ impl CommandId {
             | CommandId::AutoFitAllCols
             | CommandId::MoveColLeft
             | CommandId::MoveColRight
+            | CommandId::FindPanel
+            | CommandId::CondFormatMenu
+            | CommandId::ToggleSummaryFooter
+            | CommandId::ColumnChooser
             | CommandId::CopyWithHeaders => CommandCategory::Data,
 
-            CommandId::AddChart
+            CommandId::PageSetupMenu
+            | CommandId::PrintPreview
+            | CommandId::TogglePageBreaks
+            | CommandId::SetPrintArea
+            | CommandId::ClearPrintArea
+            | CommandId::ExportPrintHtml
+            | CommandId::AddChart
             | CommandId::ToggleCharts
             | CommandId::ToggleSidebar
             | CommandId::ZebraStriping
@@ -802,6 +881,9 @@ impl CommandId {
             | CommandId::FormatAuto => &icons::HASH,
             CommandId::Bold | CommandId::Italic | CommandId::TextColor => &icons::STYLES,
             CommandId::FillColor => &icons::FILL_BUCKET,
+            CommandId::AlignTop => &icons::ALIGN_TOP,
+            CommandId::AlignMiddle => &icons::ALIGN_MIDDLE,
+            CommandId::AlignBottom => &icons::ALIGN_BOTTOM,
             CommandId::AlignLeft => &icons::ALIGN_LEFT,
             CommandId::AlignCenter => &icons::ALIGN_CENTER,
             CommandId::AlignRight => &icons::ALIGN_RIGHT,
@@ -845,6 +927,14 @@ impl CommandId {
             CommandId::ZebraStriping => &icons::ZEBRA,
             CommandId::CycleGridLines => &icons::GRID,
             CommandId::CopyWithHeaders => &icons::COPY,
+            CommandId::FindPanel => &icons::SEARCH,
+            CommandId::CondFormatMenu => &icons::COND_FMT,
+            CommandId::ToggleSummaryFooter => &icons::SUMMARY_ROW,
+            CommandId::ColumnChooser => &icons::COLUMNS,
+            CommandId::PageSetupMenu => &icons::PAGE_SETUP,
+            CommandId::PrintPreview => &icons::PRINT,
+            CommandId::TogglePageBreaks | CommandId::SetPrintArea | CommandId::ClearPrintArea => &icons::PAGE_SETUP,
+            CommandId::ExportPrintHtml => &icons::DOWNLOAD,
             CommandId::AddChart => &icons::BAR_CHART,
             CommandId::ToggleCharts => &icons::CHART_UP,
             CommandId::ToggleSidebar => &icons::SIDEBAR,
@@ -968,6 +1058,9 @@ pub fn default_groups_for(tab_id: &str) -> Option<Vec<RibbonGroupConfig>> {
                 CommandId::FormatNumber,
             ]),
             grp("home-alignment", "Alignment", vec![
+                CommandId::AlignTop,
+                CommandId::AlignMiddle,
+                CommandId::AlignBottom,
                 CommandId::AlignLeft,
                 CommandId::AlignCenter,
                 CommandId::AlignRight,
@@ -1079,6 +1172,14 @@ pub fn default_groups_for(tab_id: &str) -> Option<Vec<RibbonGroupConfig>> {
                 CommandId::FreezeHeader,
                 CommandId::FreezeFirstCol,
                 CommandId::AutoFitAllCols,
+                CommandId::ToggleSummaryFooter,
+                CommandId::ColumnChooser,
+            ]),
+            grp("view-page", "Page Layout", vec![
+                CommandId::PageSetupMenu,
+                CommandId::TogglePageBreaks,
+                CommandId::PrintPreview,
+                CommandId::ExportPrintHtml,
             ]),
             grp("view-zoom", "Zoom", vec![
                 CommandId::ZoomOut,

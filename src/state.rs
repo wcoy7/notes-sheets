@@ -1,6 +1,11 @@
 use crate::excel::parse_excel_file;
 use crate::formula::{CellPos, extract_refs, shift_formula_refs};
-use crate::model::{Cell, CellStyle, ChartKind, ChartSpec, CustomTemplate, GridLinesMode, HAlign, NumberFormat, Sheet, ValidationRule, Workbook, parse_csv};
+use crate::model::{
+    Cell, CellStyle, ChartKind, ChartSpec, CondFormatKind, CondFormatRule, CustomTemplate,
+    GridLinesMode, HAlign, NumberFormat, Sheet, SummaryKind, VAlign, ValidationRule, Workbook,
+    parse_csv,
+};
+use crate::page_setup::{PageMargins, PageOrientation, PageScaleMode, PaperSize, export_sheet_print_html};
 use crate::numbers::parse_numbers_file;
 use crate::qfx::{guess_category, parse_qfx};
 use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, ThemeSkin};
@@ -152,6 +157,25 @@ impl UiPrefs {
                 prefs.ribbon_config.tabs.push(data_tab);
             }
         }
+        // Ensure upgraded prefs.json picks up vertical alignment in Home -> Alignment
+        if let Some(home_tab) = prefs.ribbon_config.tabs.iter_mut().find(|t| t.id == "home") {
+            if let Some(align_grp) = home_tab.groups.iter_mut().find(|g| g.id == "home-alignment") {
+                if align_grp.commands == [
+                    CommandId::AlignLeft,
+                    CommandId::AlignCenter,
+                    CommandId::AlignRight,
+                ] {
+                    align_grp.commands = vec![
+                        CommandId::AlignTop,
+                        CommandId::AlignMiddle,
+                        CommandId::AlignBottom,
+                        CommandId::AlignLeft,
+                        CommandId::AlignCenter,
+                        CommandId::AlignRight,
+                    ];
+                }
+            }
+        }
         // Ensure upgraded prefs.json picks up the new built-in View -> Sheet Options group
         if let Some(view_tab) = prefs.ribbon_config.tabs.iter_mut().find(|t| t.id == "view") {
             if !view_tab.groups.iter().any(|g| g.id == "view-sheet") {
@@ -159,6 +183,17 @@ impl UiPrefs {
                     if let Some(sheet_grp) = defs.into_iter().find(|g| g.id == "view-sheet") {
                         let at = view_tab.groups.len().saturating_sub(1);
                         view_tab.groups.insert(at, sheet_grp);
+                    }
+                }
+            }
+        }
+        // Ensure upgraded prefs.json picks up the new built-in View -> Page Layout group
+        if let Some(view_tab) = prefs.ribbon_config.tabs.iter_mut().find(|t| t.id == "view") {
+            if !view_tab.groups.iter().any(|g| g.id == "view-page") {
+                if let Some(defs) = crate::ribbon::default_groups_for("view") {
+                    if let Some(page_grp) = defs.into_iter().find(|g| g.id == "view-page") {
+                        let at = view_tab.groups.len().saturating_sub(1);
+                        view_tab.groups.insert(at, page_grp);
                     }
                 }
             }
@@ -196,6 +231,10 @@ pub enum PopoverKind {
     StylesGalleryMenu,
     ThemeMenu,
     ScreenTipsMenu,
+    CondFormatMenu,
+    ColumnChooser,
+    SummaryMenu,
+    PageSetupMenu,
 }
 
 pub struct AppState {
@@ -281,6 +320,22 @@ pub struct AppState {
     pub show_radial_menu: bool,
     pub show_keytips: bool,
     pub hide_mini_toolbar: bool,
+    // DevExpress Grid: Find Panel, Conditional Formatting, Summary Footer, Column Chooser
+    pub find_panel_open: bool,
+    pub find_query: TextEdit,
+    pub find_filter_mode: bool,
+    pub find_match_idx: usize,
+    pub cond_threshold_edit: TextEdit,
+    pub cond_text_edit: TextEdit,
+    pub show_summary_footer: bool,
+    pub summary_menu_col: usize,
+    // Excel Page Scaling & Print Preview
+    pub show_page_breaks: bool,
+    pub show_print_preview: bool,
+    pub preview_page_idx: usize,
+    pub preview_zoom: f32,
+    pub page_fit_w: u16,
+    pub page_fit_h: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -382,6 +437,20 @@ impl Default for AppState {
             show_radial_menu: false,
             show_keytips: false,
             hide_mini_toolbar: false,
+            find_panel_open: false,
+            find_query: TextEdit::new(""),
+            find_filter_mode: false,
+            find_match_idx: 0,
+            cond_threshold_edit: TextEdit::new("100"),
+            cond_text_edit: TextEdit::new(""),
+            show_summary_footer: false,
+            summary_menu_col: 0,
+            show_page_breaks: false,
+            show_print_preview: false,
+            preview_page_idx: 0,
+            preview_zoom: 1.0,
+            page_fit_w: 1,
+            page_fit_h: 1,
         }
     }
 }
@@ -475,6 +544,20 @@ impl AppState {
             show_radial_menu: false,
             show_keytips: false,
             hide_mini_toolbar: false,
+            find_panel_open: false,
+            find_query: TextEdit::new(""),
+            find_filter_mode: false,
+            find_match_idx: 0,
+            cond_threshold_edit: TextEdit::new("100"),
+            cond_text_edit: TextEdit::new(""),
+            show_summary_footer: false,
+            summary_menu_col: 0,
+            show_page_breaks: false,
+            show_print_preview: false,
+            preview_page_idx: 0,
+            preview_zoom: 1.0,
+            page_fit_w: 1,
+            page_fit_h: 1,
         }
     }
 
@@ -959,6 +1042,9 @@ impl AppState {
             CommandId::FormatPercent => self.set_format(NumberFormat::Percent),
             CommandId::FormatNumber => self.set_format(NumberFormat::Number),
             CommandId::FormatAuto => self.set_format(NumberFormat::Automatic),
+            CommandId::AlignTop => self.set_valign(VAlign::Top),
+            CommandId::AlignMiddle => self.set_valign(VAlign::Middle),
+            CommandId::AlignBottom => self.set_valign(VAlign::Bottom),
             CommandId::AlignLeft => self.set_align(HAlign::Left),
             CommandId::AlignCenter => self.set_align(HAlign::Center),
             CommandId::AlignRight => self.set_align(HAlign::Right),
@@ -1005,6 +1091,16 @@ impl AppState {
             CommandId::ZebraStriping => self.toggle_zebra_striping(),
             CommandId::CycleGridLines => self.cycle_grid_lines(),
             CommandId::CopyWithHeaders => self.copy_active_with_headers(true),
+            CommandId::FindPanel => self.toggle_find_panel(tx),
+            CommandId::CondFormatMenu => self.toggle_popover(PopoverKind::CondFormatMenu),
+            CommandId::ToggleSummaryFooter => self.toggle_summary_footer(),
+            CommandId::ColumnChooser => self.toggle_popover(PopoverKind::ColumnChooser),
+            CommandId::PageSetupMenu => self.toggle_page_setup_menu(),
+            CommandId::PrintPreview => self.open_print_preview(),
+            CommandId::TogglePageBreaks => self.toggle_page_breaks(),
+            CommandId::SetPrintArea => self.set_print_area_from_selection(),
+            CommandId::ClearPrintArea => self.clear_print_area(),
+            CommandId::ExportPrintHtml => self.export_print_html(),
             CommandId::AddChart => self.add_chart_from_selection(),
             CommandId::ToggleCharts => {
                 if self.workbook.active().charts.is_empty() && !self.show_charts {
@@ -1048,6 +1144,9 @@ impl AppState {
             CommandId::FormatPercent => style.format == NumberFormat::Percent,
             CommandId::FormatNumber => style.format == NumberFormat::Number,
             CommandId::FormatAuto => style.format == NumberFormat::Automatic,
+            CommandId::AlignTop => style.valign == VAlign::Top,
+            CommandId::AlignMiddle => style.valign == VAlign::Middle,
+            CommandId::AlignBottom => style.valign == VAlign::Bottom,
             CommandId::AlignLeft => align == HAlign::Left,
             CommandId::AlignCenter => align == HAlign::Center,
             CommandId::AlignRight => align == HAlign::Right,
@@ -1057,6 +1156,14 @@ impl AppState {
             CommandId::FreezeHeader => self.freeze_header,
             CommandId::FreezeFirstCol => self.freeze_first_col,
             CommandId::ZebraStriping => self.zebra_striping,
+            CommandId::FindPanel => self.find_panel_open,
+            CommandId::CondFormatMenu => self.popover == PopoverKind::CondFormatMenu || !self.workbook.active().cond_formats.is_empty(),
+            CommandId::ToggleSummaryFooter => self.show_summary_footer,
+            CommandId::ColumnChooser => self.popover == PopoverKind::ColumnChooser || !self.workbook.active().hidden_cols.is_empty(),
+            CommandId::PageSetupMenu => self.popover == PopoverKind::PageSetupMenu,
+            CommandId::PrintPreview => self.show_print_preview,
+            CommandId::TogglePageBreaks => self.show_page_breaks,
+            CommandId::SetPrintArea => self.workbook.active().page_setup.print_area.is_some(),
             CommandId::GroupRows => self.group_by_col.is_some() || self.popover == PopoverKind::GroupMenu,
             CommandId::ToggleCharts => self.show_charts,
             CommandId::ToggleSidebar => self.sidebar_open,
@@ -1119,6 +1226,391 @@ impl AppState {
         } else {
             "First column unpinned".into()
         });
+    }
+
+    // ── In-Grid Find Panel (Ctrl+F) ───────────────────────────────────────────
+
+    pub fn toggle_find_panel(&mut self, tx: &mut Tx) {
+        self.find_panel_open = !self.find_panel_open;
+        if self.find_panel_open {
+            self.popover = PopoverKind::None;
+            tx.focus("find-input", false);
+        } else {
+            self.find_match_idx = 0;
+        }
+    }
+
+    pub fn close_find_panel(&mut self) {
+        self.find_panel_open = false;
+        self.find_filter_mode = false;
+        self.find_match_idx = 0;
+    }
+
+    pub fn current_find_hits(&self) -> Vec<CellPos> {
+        let q = self.find_query.text.trim();
+        if !self.find_panel_open || q.is_empty() {
+            return Vec::new();
+        }
+        let sheet = self.workbook.active();
+        let vis_cols = sheet.visible_cols();
+        let last = sheet.last_data_row();
+        let rows: Vec<usize> = (0..=last)
+            .filter(|&r| {
+                r == 0 || !self.filter_enabled || sheet.row_passes_filters(r, &self.column_filters, &self.filter_text)
+            })
+            .collect();
+        sheet.find_matches(q, &rows, &vis_cols)
+    }
+
+    pub fn find_step(&mut self, delta: isize) {
+        let hits = self.current_find_hits();
+        if hits.is_empty() {
+            self.status_toast = Some("No matching cells found".into());
+            return;
+        }
+        let len = hits.len() as isize;
+        let next = (self.find_match_idx as isize + delta).rem_euclid(len) as usize;
+        self.find_match_idx = next;
+        let pos = hits[next];
+        self.active = pos;
+        self.sel_end = pos;
+        self.row_page = pos.row / 100;
+        self.formula_edit = TextEdit::new(self.workbook.active().get_raw(pos).to_string());
+    }
+
+    // ── Conditional Formatting ────────────────────────────────────────────────
+
+    pub fn add_cond_rule(&mut self, kind: CondFormatKind, bg_color: Option<u32>, text_color: Option<u32>) {
+        self.push_undo();
+        let col = self.active.col;
+        let sheet = self.workbook.active_mut();
+        let next_id = sheet.cond_formats.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+        sheet.cond_formats.push(CondFormatRule {
+            id: next_id,
+            col,
+            kind,
+            bg_color,
+            text_color,
+        });
+        self.persist();
+        self.status_toast = Some(format!("Added conditional format on col {}", crate::formula::col_to_letters(col)));
+    }
+
+    pub fn add_cond_threshold_rule(&mut self, greater: bool) {
+        let raw = self.cond_threshold_edit.text.trim().replace(['$', ','], "");
+        let Ok(thr) = raw.parse::<f64>() else {
+            self.status_toast = Some("Enter a numeric threshold first".into());
+            return;
+        };
+        if greater {
+            self.add_cond_rule(CondFormatKind::GreaterThan(thr), Some(0xD9F0DC), Some(0x1B5E34));
+        } else {
+            self.add_cond_rule(CondFormatKind::LessThan(thr), Some(0xFBE4E4), Some(0xB42318));
+        }
+    }
+
+    pub fn add_cond_contains_rule(&mut self) {
+        let q = self.cond_text_edit.text.trim().to_string();
+        if q.is_empty() {
+            self.status_toast = Some("Enter text to match first".into());
+            return;
+        }
+        self.add_cond_rule(CondFormatKind::Contains(q), Some(0xFDF1C2), Some(0x7C4A03));
+    }
+
+    pub fn remove_cond_rule(&mut self, id: u64) {
+        self.push_undo();
+        self.workbook.active_mut().cond_formats.retain(|r| r.id != id);
+        self.persist();
+    }
+
+    pub fn clear_cond_rules(&mut self) {
+        self.push_undo();
+        self.workbook.active_mut().cond_formats.clear();
+        self.persist();
+        self.status_toast = Some("Cleared all conditional formats".into());
+    }
+
+    // ── Pinned Summary Footer Row ─────────────────────────────────────────────
+
+    pub fn toggle_summary_footer(&mut self) {
+        self.show_summary_footer = !self.show_summary_footer;
+        if self.show_summary_footer && self.workbook.active().col_summaries.is_empty() {
+            let sheet = self.workbook.active_mut();
+            let last = sheet.last_data_row();
+            let rows: Vec<usize> = (1..=last).collect();
+            for c in 0..sheet.col_count {
+                let kind = sheet.default_summary_for_col(c, &rows);
+                if kind != SummaryKind::None {
+                    sheet.col_summaries.insert(c, kind);
+                }
+            }
+            self.persist();
+        }
+    }
+
+    pub fn open_summary_menu(&mut self, col: usize) {
+        self.summary_menu_col = col;
+        self.popover = PopoverKind::SummaryMenu;
+    }
+
+    pub fn set_col_summary(&mut self, col: usize, kind: SummaryKind) {
+        self.push_undo();
+        let sheet = self.workbook.active_mut();
+        if kind == SummaryKind::None {
+            sheet.col_summaries.remove(&col);
+        } else {
+            sheet.col_summaries.insert(col, kind);
+        }
+        self.popover = PopoverKind::None;
+        self.persist();
+    }
+
+    // ── Column Chooser (Show / Hide Columns) ──────────────────────────────────
+
+    pub fn toggle_col_hidden(&mut self, col: usize) {
+        let sheet = self.workbook.active_mut();
+        if sheet.hidden_cols.contains(&col) {
+            sheet.hidden_cols.remove(&col);
+        } else if sheet.visible_cols().len() > 1 {
+            sheet.hidden_cols.insert(col);
+            if self.active.col == col {
+                if let Some(&first_vis) = sheet.visible_cols().first() {
+                    self.active.col = first_vis;
+                    self.sel_end.col = first_vis;
+                }
+            }
+        } else {
+            self.status_toast = Some("At least one column must stay visible".into());
+            return;
+        }
+        self.persist();
+    }
+
+    pub fn show_all_cols(&mut self) {
+        self.workbook.active_mut().hidden_cols.clear();
+        self.persist();
+    }
+
+    pub fn hide_empty_cols(&mut self) {
+        let sheet = self.workbook.active_mut();
+        let mut hidden = 0usize;
+        for c in 0..sheet.col_count {
+            if !sheet.col_has_any_data(c) && sheet.visible_cols().len() > 1 {
+                sheet.hidden_cols.insert(c);
+                hidden += 1;
+            }
+        }
+        self.persist();
+        self.status_toast = Some(if hidden == 0 {
+            "No empty columns to hide".into()
+        } else {
+            format!("Hidden {hidden} empty column(s)")
+        });
+    }
+
+    // ── Excel Page Scaling & Print Preview ────────────────────────────────────
+
+    pub fn toggle_page_setup_menu(&mut self) {
+        if let PageScaleMode::FitTo { width_pages, height_pages } = self.workbook.active().page_setup.scale_mode {
+            if let Some(w) = width_pages { self.page_fit_w = w; }
+            if let Some(h) = height_pages { self.page_fit_h = h; }
+        }
+        self.toggle_popover(PopoverKind::PageSetupMenu);
+    }
+
+    pub fn set_page_orientation(&mut self, orientation: PageOrientation) {
+        self.workbook.active_mut().page_setup.orientation = orientation;
+        self.preview_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn set_page_paper(&mut self, paper: PaperSize) {
+        self.workbook.active_mut().page_setup.paper = paper;
+        self.preview_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn set_page_margins(&mut self, margins: PageMargins) {
+        self.workbook.active_mut().page_setup.margins = margins;
+        self.preview_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn set_page_scale_pct(&mut self, pct: u16) {
+        self.workbook.active_mut().page_setup.scale_mode =
+            PageScaleMode::Percent(pct.clamp(10, 400));
+        self.preview_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn adjust_page_scale_pct(&mut self, delta: i16) {
+        let cur = match self.workbook.active().page_setup.scale_mode {
+            PageScaleMode::Percent(p) => p as i16,
+            PageScaleMode::FitTo { .. } => {
+                let sheet = self.workbook.active();
+                let vis = sheet.visible_cols();
+                let rows = sheet.last_data_row() + 1;
+                sheet.page_layout(&vis, rows).effective_pct() as i16
+            }
+        };
+        let next = (cur + delta).clamp(10, 400) as u16;
+        self.set_page_scale_pct(next);
+    }
+
+    pub fn set_page_fit(&mut self, width_pages: Option<u16>, height_pages: Option<u16>) {
+        if let Some(w) = width_pages { self.page_fit_w = w.clamp(1, 50); }
+        if let Some(h) = height_pages { self.page_fit_h = h.clamp(1, 50); }
+        self.workbook.active_mut().page_setup.scale_mode = PageScaleMode::FitTo {
+            width_pages: width_pages.map(|v| v.clamp(1, 50)),
+            height_pages: height_pages.map(|v| v.clamp(1, 50)),
+        };
+        self.preview_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn adjust_page_fit_w(&mut self, delta: i16) {
+        let next = (self.page_fit_w as i16 + delta).clamp(1, 50) as u16;
+        self.page_fit_w = next;
+        let cur_h = match self.workbook.active().page_setup.scale_mode {
+            PageScaleMode::FitTo { height_pages, .. } => height_pages,
+            _ => Some(self.page_fit_h),
+        };
+        self.set_page_fit(Some(next), cur_h);
+    }
+
+    pub fn adjust_page_fit_h(&mut self, delta: i16) {
+        let next = (self.page_fit_h as i16 + delta).clamp(1, 50) as u16;
+        self.page_fit_h = next;
+        let cur_w = match self.workbook.active().page_setup.scale_mode {
+            PageScaleMode::FitTo { width_pages, .. } => width_pages,
+            _ => Some(self.page_fit_w),
+        };
+        self.set_page_fit(cur_w, Some(next));
+    }
+
+    pub fn toggle_page_gridlines(&mut self) {
+        let sh = self.workbook.active_mut();
+        sh.page_setup.show_gridlines = !sh.page_setup.show_gridlines;
+        self.persist();
+    }
+
+    pub fn toggle_page_repeat_header(&mut self) {
+        let sh = self.workbook.active_mut();
+        sh.page_setup.repeat_header_row = !sh.page_setup.repeat_header_row;
+        self.persist();
+    }
+
+    pub fn toggle_page_breaks(&mut self) {
+        self.show_page_breaks = !self.show_page_breaks;
+        self.status_toast = Some(if self.show_page_breaks {
+            "Showing dashed page break lines".into()
+        } else {
+            "Page break lines hidden".into()
+        });
+    }
+
+    pub fn set_print_area_from_selection(&mut self) {
+        let (a, b) = self.selected_bounds();
+        self.workbook.active_mut().page_setup.print_area = Some((a, b));
+        self.preview_page_idx = 0;
+        self.persist();
+        let lbl = self.workbook.active().page_setup.print_area_a1().unwrap_or_default();
+        self.status_toast = Some(format!("Print area set to {lbl}"));
+    }
+
+    pub fn clear_print_area(&mut self) {
+        self.workbook.active_mut().page_setup.print_area = None;
+        self.preview_page_idx = 0;
+        self.persist();
+        self.status_toast = Some("Print area cleared (printing entire sheet)".into());
+    }
+
+    /// Returns `(visible_cols, visible_rows)` filtered by AutoFilter, Find Filter,
+    /// hidden columns, and the active `page_setup.print_area` (if set).
+    pub fn effective_print_bounds(&self) -> (Vec<usize>, Vec<usize>) {
+        let sheet = self.workbook.active();
+        let mut vis_cols = sheet.visible_cols();
+        let last = sheet.last_data_row();
+        let mut vis_rows: Vec<usize> = (0..=last)
+            .filter(|&r| {
+                r == 0
+                    || ((!self.filter_enabled
+                        || sheet.row_passes_filters(r, &self.column_filters, &self.filter_text))
+                        && (!self.find_filter_mode
+                            || sheet.row_matches_find(r, &self.find_query.text, &vis_cols)))
+            })
+            .collect();
+        if let Some((a, b)) = sheet.page_setup.print_area {
+            vis_cols.retain(|&c| c >= a.col && c <= b.col);
+            vis_rows.retain(|&r| r >= a.row && r <= b.row);
+            if vis_cols.is_empty() {
+                vis_cols = (a.col..=b.col.min(sheet.col_count.saturating_sub(1))).collect();
+            }
+            if vis_rows.is_empty() {
+                vis_rows = (a.row..=b.row.min(sheet.row_count.saturating_sub(1))).collect();
+            }
+        }
+        (vis_cols, vis_rows)
+    }
+
+    pub fn open_print_preview(&mut self) {
+        self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_print_preview = true;
+        self.preview_page_idx = 0;
+    }
+
+    pub fn close_print_preview(&mut self) {
+        self.show_print_preview = false;
+    }
+
+    pub fn preview_step(&mut self, delta: isize, total_pages: usize) {
+        if total_pages == 0 {
+            self.preview_page_idx = 0;
+            return;
+        }
+        let next = (self.preview_page_idx as isize + delta).clamp(0, total_pages as isize - 1);
+        self.preview_page_idx = next as usize;
+    }
+
+    pub fn export_print_html(&mut self) {
+        let (vis_cols, vis_rows) = self.effective_print_bounds();
+        let sheet = self.workbook.active();
+        let html = export_sheet_print_html(
+            sheet,
+            &vis_cols,
+            &vis_rows,
+            &sheet.page_setup,
+            self.show_summary_footer,
+        );
+        let safe_name: String = sheet
+            .title
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+            .collect();
+        let home = if cfg!(target_os = "windows") {
+            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        } else {
+            std::env::var_os("HOME")
+        };
+        if let Some(home) = home {
+            let mut dir = PathBuf::from(home);
+            dir.push("Downloads");
+            if !dir.exists() {
+                dir.pop();
+            }
+            let out_path = dir.join(format!("{safe_name} (Print).html"));
+            match std::fs::write(&out_path, html) {
+                Ok(()) => {
+                    self.status_toast = Some(format!("Saved print HTML to {}", out_path.display()));
+                }
+                Err(e) => {
+                    self.status_toast = Some(format!("Export failed: {e}"));
+                }
+            }
+        }
+        self.popover = PopoverKind::None;
     }
 
     pub fn toggle_zebra_striping(&mut self) {
@@ -2620,6 +3112,10 @@ impl AppState {
 
     pub fn set_align(&mut self, align: HAlign) {
         self.apply_style_change(|st| st.align = align);
+    }
+
+    pub fn set_valign(&mut self, valign: VAlign) {
+        self.apply_style_change(|st| st.valign = valign);
     }
 
     pub fn set_format(&mut self, fmt: NumberFormat) {

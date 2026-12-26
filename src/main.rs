@@ -6,6 +6,7 @@ mod formula;
 mod icons;
 mod model;
 mod numbers;
+mod page_setup;
 mod qfx;
 mod ribbon;
 mod samples;
@@ -43,6 +44,19 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 _ => {}
             }
             return false;
+        }
+        if s.find_panel_open && !s.editing_cell {
+            match &ev.key {
+                Key::Escape => {
+                    s.close_find_panel();
+                    return true;
+                }
+                Key::Enter => {
+                    s.find_step(if shift { -1 } else { 1 });
+                    return true;
+                }
+                _ => {}
+            }
         }
         // Excel-style interactive formula point mode: intercept arrows, Esc, Tab, and
         // finalize the active reference token when typing operators or delimiters.
@@ -120,6 +134,8 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods.cmd {
         match &ev.key {
             Key::Command(c) if *c == 'k' => { s.open_command_palette(tx); return true; }
+            Key::Command(c) if *c == 'f' => { s.toggle_find_panel(tx); return true; }
+            Key::Command(c) if *c == 'p' => { s.open_print_preview(); return true; }
             Key::Command(c) if *c == 'm' => { s.toggle_radial_menu(); return true; }
             Key::Command(c) if *c == '/' => { s.toggle_keytips(); return true; }
             Key::Command(c) if *c == 'b' => { s.toggle_bold(); return true; }
@@ -141,6 +157,10 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     match &ev.key {
         Key::Escape => {
+            if s.show_print_preview {
+                s.close_print_preview();
+                return true;
+            }
             if s.show_command_palette {
                 s.close_command_palette();
                 return true;
@@ -423,6 +443,70 @@ fn scene_devex_blue(s: &mut AppState) {
     s.set_ribbon_tab_id("ctx-charts".into());
 }
 
+fn scene_grid_pro(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    let sh = s.workbook.active_mut();
+    sh.cond_formats.push(crate::model::CondFormatRule {
+        id: 1, col: 2, kind: crate::model::CondFormatKind::DataBar { color: 0x236B42 }, bg_color: None, text_color: None,
+    });
+    sh.cond_formats.push(crate::model::CondFormatRule {
+        id: 2, col: 3, kind: crate::model::CondFormatKind::ColorScale { min_color: 0xFBE4E4, mid_color: 0xFDF1C2, max_color: 0xD9F0DC }, bg_color: None, text_color: None,
+    });
+    sh.cond_formats.push(crate::model::CondFormatRule {
+        id: 3, col: 4, kind: crate::model::CondFormatKind::IconSet, bg_color: None, text_color: None,
+    });
+    sh.col_summaries.insert(0, crate::model::SummaryKind::Count);
+    sh.col_summaries.insert(1, crate::model::SummaryKind::Sum);
+    sh.col_summaries.insert(2, crate::model::SummaryKind::Sum);
+    sh.col_summaries.insert(3, crate::model::SummaryKind::Sum);
+    sh.col_summaries.insert(4, crate::model::SummaryKind::Avg);
+    s.show_summary_footer = true;
+    s.find_panel_open = true;
+    s.find_query = TextEdit::new("Groceries OR Rent");
+}
+
+fn scene_page_setup(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.set_ribbon_tab_id("view".into());
+    let sh = s.workbook.active_mut();
+    sh.page_setup.scale_mode = crate::page_setup::PageScaleMode::FitTo {
+        width_pages: Some(1),
+        height_pages: Some(7),
+    };
+    sh.page_setup.print_area = Some((CellPos::new(0, 0), CellPos::new(4, 7)));
+    s.page_fit_w = 1;
+    s.page_fit_h = 7;
+    s.show_page_breaks = true;
+    s.popover = PopoverKind::PageSetupMenu;
+}
+
+fn scene_print_preview(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    let sh = s.workbook.active_mut();
+    sh.cond_formats.push(crate::model::CondFormatRule {
+        id: 1, col: 2, kind: crate::model::CondFormatKind::DataBar { color: 0x236B42 }, bg_color: None, text_color: None,
+    });
+    sh.col_summaries.insert(1, crate::model::SummaryKind::Sum);
+    sh.col_summaries.insert(2, crate::model::SummaryKind::Sum);
+    sh.page_setup.scale_mode = crate::page_setup::PageScaleMode::FitTo {
+        width_pages: Some(1),
+        height_pages: Some(1),
+    };
+    sh.page_setup.print_area = Some((CellPos::new(0, 0), CellPos::new(4, 7)));
+    s.show_summary_footer = true;
+    s.show_print_preview = true;
+}
+
+fn scene_col_chooser(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.set_ribbon_tab_id("view".into());
+    s.popover = PopoverKind::ColumnChooser;
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -459,6 +543,10 @@ fn main() {
             ("devex-keytips", scene_devex_keytips),
             ("devex-dark", scene_devex_dark),
             ("devex-blue", scene_devex_blue),
+            ("grid-pro", scene_grid_pro),
+            ("page-setup", scene_page_setup),
+            ("print-preview", scene_print_preview),
+            ("col-chooser", scene_col_chooser),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

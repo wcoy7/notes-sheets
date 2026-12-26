@@ -178,6 +178,7 @@ fn header_style(align: HAlign) -> CellStyle {
         format: NumberFormat::Automatic,
         text_color: Some(0x1F2320),
         fill_color: Some(0xF1F3F1),
+        ..CellStyle::default()
     }
 }
 
@@ -189,6 +190,7 @@ fn status_style(fill: u32) -> CellStyle {
         format: NumberFormat::Automatic,
         text_color: Some(0x283029),
         fill_color: Some(fill),
+        ..CellStyle::default()
     }
 }
 
@@ -200,6 +202,7 @@ fn currency_style(bold: bool) -> CellStyle {
         format: NumberFormat::Currency,
         text_color: None,
         fill_color: None,
+        ..CellStyle::default()
     }
 }
 
@@ -211,6 +214,7 @@ fn percent_style(bold: bool) -> CellStyle {
         format: NumberFormat::Percent,
         text_color: None,
         fill_color: None,
+        ..CellStyle::default()
     }
 }
 
@@ -222,6 +226,7 @@ fn int_style(bold: bool) -> CellStyle {
         format: NumberFormat::Integer,
         text_color: None,
         fill_color: None,
+        ..CellStyle::default()
     }
 }
 
@@ -1019,6 +1024,7 @@ pub fn biweekly_budget(id: u64) -> Sheet {
         format: NumberFormat::Automatic,
         text_color: Some(0xFFFFFF),
         fill_color: Some(0x2B8AE2),
+        ..CellStyle::default()
     };
     let cream_text = CellStyle { fill_color: Some(0xFFFBE6), ..CellStyle::default() };
     let cream_curr = |neg: bool| CellStyle {

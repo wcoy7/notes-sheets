@@ -48,6 +48,54 @@ pub static ALIGN_RIGHT: Icon = Icon {
     body: r#"<line x1="4" y1="6" x2="20" y2="6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="10" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="7" y1="18" x2="20" y2="18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
 };
 
+pub static ALIGN_TOP: Icon = Icon {
+    name: "ns-align-top",
+    view: 24.0,
+    body: r#"<line x1="4" y1="5" x2="20" y2="5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="6" y1="9" x2="18" y2="9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="8" y1="13" x2="16" y2="13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
+};
+
+pub static ALIGN_MIDDLE: Icon = Icon {
+    name: "ns-align-middle",
+    view: 24.0,
+    body: r#"<line x1="4" y1="8" x2="20" y2="8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="6" y1="12" x2="18" y2="12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="4" y1="16" x2="20" y2="16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
+};
+
+pub static ALIGN_BOTTOM: Icon = Icon {
+    name: "ns-align-bottom",
+    view: 24.0,
+    body: r#"<line x1="8" y1="11" x2="16" y2="11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="6" y1="15" x2="18" y2="15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="4" y1="19" x2="20" y2="19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
+};
+
+pub static COLUMNS: Icon = Icon {
+    name: "ns-columns",
+    view: 24.0,
+    body: r#"<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="9" y1="4" x2="9" y2="20" stroke="currentColor" stroke-width="1.5"/><line x1="15" y1="4" x2="15" y2="20" stroke="currentColor" stroke-width="1.5"/>"#,
+};
+
+pub static COND_FMT: Icon = Icon {
+    name: "ns-cond-fmt",
+    view: 24.0,
+    body: r#"<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="7" width="10" height="2.6" rx="1" fill="currentColor"/><rect x="6" y="11" width="6" height="2.6" rx="1" fill="currentColor" opacity="0.65"/><rect x="6" y="15" width="12" height="2.6" rx="1" fill="currentColor" opacity="0.4"/>"#,
+};
+
+pub static PRINT: Icon = Icon {
+    name: "ns-print",
+    view: 24.0,
+    body: r#"<path d="M7 9V4h10v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><rect x="4" y="9" width="16" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7" y="14" width="10" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>"#,
+};
+
+pub static PAGE_SETUP: Icon = Icon {
+    name: "ns-page-setup",
+    view: 24.0,
+    body: r#"<rect x="5" y="3" width="14" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="8" x2="16" y2="8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="12" y1="3" x2="12" y2="21" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/><line x1="5" y1="13" x2="19" y2="13" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/>"#,
+};
+
+pub static SUMMARY_ROW: Icon = Icon {
+    name: "ns-summary-row",
+    view: 24.0,
+    body: r#"<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="3" y1="14.5" x2="21" y2="14.5" stroke="currentColor" stroke-width="1.5"/><path d="M14 16.5h-4l2 1.25-2 1.25h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
 pub static SIGMA: Icon = Icon {
     name: "ns-sigma",
     view: 24.0,

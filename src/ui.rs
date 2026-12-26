@@ -147,6 +147,14 @@ pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         return root;
     }
 
+    if s.show_report_writer {
+        root = root.child(crate::report_ui::report_writer_overlay(s));
+        if s.show_command_palette {
+            root = root.child(command_palette_modal(s));
+        }
+        return root;
+    }
+
     if s.show_print_preview {
         root = root.child(print_preview_overlay(s));
         if s.show_command_palette {
@@ -478,6 +486,7 @@ fn main_pane(s: &AppState) -> El {
                         .single_line()
                         .w_full()
                         .color(c_text_primary())
+                        .spans(crate::syntax::formula_bar_spans(&s.formula_edit.text, is_dark()))
                         .placeholder("Type a value or =formula", c_text_muted())
                         .label("Formula bar")
                         .on_edit(|s: &mut AppState| &mut s.formula_edit)
@@ -1356,6 +1365,10 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .child(
                     ribbon_large_btn("rb-tog-charts", &icons::CHART_UP, "Show/Hide", s.show_charts)
                         .on_press(|s: &mut AppState| s.toggle_charts())
+                )
+                .child(
+                    ribbon_large_btn("rb-ins-report", &icons::PRINT, "Report", s.show_report_writer)
+                        .on_press(|s: &mut AppState| s.open_report_writer())
                 ),
         ),
         "insert-sheets" => ribbon_group(
@@ -2247,9 +2260,29 @@ fn status_bar(s: &AppState) -> El {
                 .color(c_text_secondary())
         );
 
+    let reports_btn = row()
+        .key("status-reports-btn")
+        .h(20.0)
+        .px(7.0)
+        .gap(4.0)
+        .items_center()
+        .radius(4.0)
+        .fill(if s.show_report_writer { c_accent_pill() } else { Color::TRANSPARENT })
+        .hover(c_hover())
+        .label("Open Report Writer")
+        .on_press(|s: &mut AppState| s.open_report_writer())
+        .child(icon(&icons::PRINT, 11.5).color(c_accent()))
+        .child(
+            text("Reports")
+                .font(ui_style(10.8, 550.0, false, false))
+                .color(c_text_secondary())
+        );
+
     let right = row()
         .gap(6.0)
         .items_center()
+        .child(reports_btn)
+        .child(el().w(1.0).h(14.0).fill(c_ribbon_divider()))
         .child(page_btn)
         .child(el().w(1.0).h(14.0).fill(c_ribbon_divider()))
         .child(views_btn)
@@ -3373,6 +3406,7 @@ fn popover_overlay(s: &AppState) -> El {
                 .child(menu_item("m-numbers", "Import Apple Numbers…", false).on_press(|s: &mut AppState| s.import_numbers_dialog()))
                 .child(menu_item("m-qfx", "Import QFX / OFX…", false).on_press(|s: &mut AppState| s.import_qfx_dialog()))
                 .child(menu_item("m-csv", "Export CSV", false).on_press(|s: &mut AppState| s.export_active_csv()))
+                .child(menu_item("m-report", "Report Writer…", false).on_press(|s: &mut AppState| s.open_report_writer()))
                 .child(menu_item("m-customize", "Customize Ribbon…", false).on_press(|s: &mut AppState| s.open_customize_modal(CustomizePane::Ribbon)))
                 .child(menu_item("m-del-sheet", "Delete Sheet", false).on_press(|s: &mut AppState| s.delete_active_sheet()))
         }

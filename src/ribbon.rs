@@ -189,6 +189,9 @@ pub enum CommandId {
     SetPrintArea,
     ClearPrintArea,
     ExportPrintHtml,
+    OpenReportWriter,
+    ImportCrystalRpt,
+    ExportReportHtml,
     // Charts & View
     AddChart,
     ToggleCharts,
@@ -291,6 +294,9 @@ impl CommandId {
         CommandId::SetPrintArea,
         CommandId::ClearPrintArea,
         CommandId::ExportPrintHtml,
+        CommandId::OpenReportWriter,
+        CommandId::ImportCrystalRpt,
+        CommandId::ExportReportHtml,
         CommandId::AddChart,
         CommandId::ToggleCharts,
         CommandId::NewSheet,
@@ -414,6 +420,9 @@ impl CommandId {
             CommandId::SetPrintArea => "Set Print Area",
             CommandId::ClearPrintArea => "Clear Print Area",
             CommandId::ExportPrintHtml => "Export Printable HTML",
+            CommandId::OpenReportWriter => "Report Writer",
+            CommandId::ImportCrystalRpt => "Import Crystal Report (.rpt)",
+            CommandId::ExportReportHtml => "Export Report HTML",
             CommandId::AddChart => "Add Chart",
             CommandId::ToggleCharts => "Show / Hide Charts",
             CommandId::ToggleSidebar => "Toggle Sidebar",
@@ -527,6 +536,9 @@ impl CommandId {
             CommandId::SetPrintArea => "Restrict printing and Print Preview to the selected range",
             CommandId::ClearPrintArea => "Clear the custom print area and print the whole sheet",
             CommandId::ExportPrintHtml => "Save a self-contained printable HTML document",
+            CommandId::OpenReportWriter => "Open Crystal/DevExpress-inspired banded Report Writer (Design + Preview)",
+            CommandId::ImportCrystalRpt => "Best-effort import of an OLE2 Crystal Reports (.rpt) file into a report layout",
+            CommandId::ExportReportHtml => "Export the active report to printable HTML with SVG/bar charts",
             CommandId::AddChart => "Create a live chart from selection",
             CommandId::ToggleCharts => "Show or hide the charts panel",
             CommandId::ToggleSidebar => "Show or hide the sheets sidebar",
@@ -661,6 +673,9 @@ impl CommandId {
             CommandId::SetPrintArea => "Set Area",
             CommandId::ClearPrintArea => "Clear Area",
             CommandId::ExportPrintHtml => "Print HTML",
+            CommandId::OpenReportWriter => "Reports",
+            CommandId::ImportCrystalRpt => "Import .rpt",
+            CommandId::ExportReportHtml => "Export Rpt",
             CommandId::AddChart => "Add Chart",
             CommandId::ToggleCharts => "Charts",
             CommandId::ToggleSidebar => "Sidebar",
@@ -801,6 +816,9 @@ impl CommandId {
             | CommandId::SetPrintArea
             | CommandId::ClearPrintArea
             | CommandId::ExportPrintHtml
+            | CommandId::OpenReportWriter
+            | CommandId::ImportCrystalRpt
+            | CommandId::ExportReportHtml
             | CommandId::AddChart
             | CommandId::ToggleCharts
             | CommandId::ToggleSidebar
@@ -934,7 +952,9 @@ impl CommandId {
             CommandId::PageSetupMenu => &icons::PAGE_SETUP,
             CommandId::PrintPreview => &icons::PRINT,
             CommandId::TogglePageBreaks | CommandId::SetPrintArea | CommandId::ClearPrintArea => &icons::PAGE_SETUP,
-            CommandId::ExportPrintHtml => &icons::DOWNLOAD,
+            CommandId::OpenReportWriter => &icons::PRINT,
+            CommandId::ImportCrystalRpt => &icons::UPLOAD,
+            CommandId::ExportPrintHtml | CommandId::ExportReportHtml => &icons::DOWNLOAD,
             CommandId::AddChart => &icons::BAR_CHART,
             CommandId::ToggleCharts => &icons::CHART_UP,
             CommandId::ToggleSidebar => &icons::SIDEBAR,

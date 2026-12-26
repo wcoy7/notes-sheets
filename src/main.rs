@@ -8,10 +8,13 @@ mod model;
 mod numbers;
 mod page_setup;
 mod qfx;
+mod report;
+mod report_ui;
 mod ribbon;
 mod samples;
 mod state;
 mod sync;
+mod syntax;
 mod ui;
 
 use formula::CellPos;
@@ -157,6 +160,10 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     match &ev.key {
         Key::Escape => {
+            if s.show_report_writer {
+                s.close_report_writer();
+                return true;
+            }
             if s.show_print_preview {
                 s.close_print_preview();
                 return true;
@@ -507,6 +514,38 @@ fn scene_col_chooser(s: &mut AppState) {
     s.popover = PopoverKind::ColumnChooser;
 }
 
+fn scene_report_dashboard(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.open_report_writer();
+    s.switch_report_template(crate::report::ReportTemplateKind::SalesDashboard);
+    s.report_mode = crate::state::ReportMode::Preview;
+}
+
+fn scene_report_statement(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.open_report_writer();
+    s.switch_report_template(crate::report::ReportTemplateKind::AccountStatement);
+    s.report_mode = crate::state::ReportMode::Preview;
+}
+
+fn scene_report_design(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.open_report_writer();
+    s.switch_report_template(crate::report::ReportTemplateKind::IncomeStatement);
+    s.report_mode = crate::state::ReportMode::Design;
+    s.report_formula_edit = TextEdit::new(r#"if {Actual} > {Budget} then "Over" else "Under""#);
+}
+
+fn scene_report_sql(s: &mut AppState) {
+    *s = AppState::with_samples();
+    s.switch_sheet(1);
+    s.open_report_writer();
+    s.report_mode = crate::state::ReportMode::Sql;
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     rune::set_app_icon_resource(1);
@@ -547,6 +586,10 @@ fn main() {
             ("page-setup", scene_page_setup),
             ("print-preview", scene_print_preview),
             ("col-chooser", scene_col_chooser),
+            ("report-dashboard", scene_report_dashboard),
+            ("report-statement", scene_report_statement),
+            ("report-design", scene_report_design),
+            ("report-sql", scene_report_sql),
         ],
         setup: Some(|s, waker| s.start_sync(waker)),
         poll: Some(|s, _t, _tx| s.poll_sync()),

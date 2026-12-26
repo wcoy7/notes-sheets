@@ -6,6 +6,10 @@ use crate::model::{
     parse_csv,
 };
 use crate::page_setup::{PageMargins, PageOrientation, PageScaleMode, PaperSize, export_sheet_print_html};
+use crate::report::{
+    ReportControl, ReportControlKind, ReportDef, ReportTemplateKind, build_report_pages,
+    create_report_from_template, export_report_html, import_crystal_rpt_best_effort,
+};
 use crate::numbers::parse_numbers_file;
 use crate::qfx::{guess_category, parse_qfx};
 use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, ThemeSkin};
@@ -336,6 +340,42 @@ pub struct AppState {
     pub preview_zoom: f32,
     pub page_fit_w: u16,
     pub page_fit_h: u16,
+    // Banded Report Writer (Crystal + DevExpress inspired)
+    pub show_report_writer: bool,
+    pub report_mode: ReportMode,
+    pub report_left_tab: ReportLeftTab,
+    pub report_right_tab: ReportRightTab,
+    pub active_report_idx: usize,
+    pub report_page_idx: usize,
+    pub report_sel_band: Option<u64>,
+    pub report_sel_ctrl: Option<(u64, u64)>,
+    pub report_param_edit: TextEdit,
+    pub report_find_edit: TextEdit,
+    pub report_formula_edit: TextEdit,
+    pub report_sql_edit: TextEdit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ReportMode {
+    Design,
+    #[default]
+    Preview,
+    Sql,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ReportLeftTab {
+    #[default]
+    Groups,
+    Parameters,
+    Find,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ReportRightTab {
+    #[default]
+    FieldExplorer,
+    ReportExplorer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -451,6 +491,18 @@ impl Default for AppState {
             preview_zoom: 1.0,
             page_fit_w: 1,
             page_fit_h: 1,
+            show_report_writer: false,
+            report_mode: ReportMode::Preview,
+            report_left_tab: ReportLeftTab::Groups,
+            report_right_tab: ReportRightTab::FieldExplorer,
+            active_report_idx: 0,
+            report_page_idx: 0,
+            report_sel_band: Some(1),
+            report_sel_ctrl: None,
+            report_param_edit: TextEdit::new(""),
+            report_find_edit: TextEdit::new(""),
+            report_formula_edit: TextEdit::new(""),
+            report_sql_edit: TextEdit::new(""),
         }
     }
 }
@@ -558,6 +610,18 @@ impl AppState {
             preview_zoom: 1.0,
             page_fit_w: 1,
             page_fit_h: 1,
+            show_report_writer: false,
+            report_mode: ReportMode::Preview,
+            report_left_tab: ReportLeftTab::Groups,
+            report_right_tab: ReportRightTab::FieldExplorer,
+            active_report_idx: 0,
+            report_page_idx: 0,
+            report_sel_band: Some(1),
+            report_sel_ctrl: None,
+            report_param_edit: TextEdit::new(""),
+            report_find_edit: TextEdit::new(""),
+            report_formula_edit: TextEdit::new(""),
+            report_sql_edit: TextEdit::new(""),
         }
     }
 
@@ -1101,6 +1165,9 @@ impl AppState {
             CommandId::SetPrintArea => self.set_print_area_from_selection(),
             CommandId::ClearPrintArea => self.clear_print_area(),
             CommandId::ExportPrintHtml => self.export_print_html(),
+            CommandId::OpenReportWriter => self.open_report_writer(),
+            CommandId::ImportCrystalRpt => self.import_crystal_rpt_dialog(),
+            CommandId::ExportReportHtml => self.export_active_report_html(),
             CommandId::AddChart => self.add_chart_from_selection(),
             CommandId::ToggleCharts => {
                 if self.workbook.active().charts.is_empty() && !self.show_charts {
@@ -1162,6 +1229,7 @@ impl AppState {
             CommandId::ColumnChooser => self.popover == PopoverKind::ColumnChooser || !self.workbook.active().hidden_cols.is_empty(),
             CommandId::PageSetupMenu => self.popover == PopoverKind::PageSetupMenu,
             CommandId::PrintPreview => self.show_print_preview,
+            CommandId::OpenReportWriter => self.show_report_writer,
             CommandId::TogglePageBreaks => self.show_page_breaks,
             CommandId::SetPrintArea => self.workbook.active().page_setup.print_area.is_some(),
             CommandId::GroupRows => self.group_by_col.is_some() || self.popover == PopoverKind::GroupMenu,
@@ -1563,6 +1631,277 @@ impl AppState {
 
     pub fn close_print_preview(&mut self) {
         self.show_print_preview = false;
+    }
+
+    // ── Banded Report Writer (Crystal + DevExpress inspired) ──────────────────
+
+    pub fn open_report_writer(&mut self) {
+        self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_print_preview = false;
+        if self.workbook.active().reports.is_empty() {
+            let rep = create_report_from_template(1, ReportTemplateKind::IncomeStatement, self.workbook.active());
+            self.workbook.active_mut().reports.push(rep);
+            self.persist();
+        }
+        self.active_report_idx = self.active_report_idx.min(self.workbook.active().reports.len().saturating_sub(1));
+        if self.report_sql_edit.text.trim().is_empty() {
+            let def_sql = crate::syntax::default_sql_for_sheet(self.workbook.active());
+            self.report_sql_edit = TextEdit::new(def_sql);
+        }
+        self.report_page_idx = 0;
+        self.show_report_writer = true;
+    }
+
+    pub fn set_sql_preset(&mut self, preset: &str) {
+        let sheet = self.workbook.active();
+        let sql = match preset {
+            "all" => format!("-- All rows from {}\nSELECT *\nFROM \"{}\"", sheet.title, sheet.title),
+            "top5" => {
+                let col = sheet.display_text(CellPos::new(1, 0)).trim().to_string();
+                let ord = if col.is_empty() { "B".to_string() } else { col };
+                format!("-- Top 5 by {ord}\nSELECT *\nFROM \"{}\"\nORDER BY {ord} DESC\nLIMIT 5", sheet.title)
+            }
+            "agg" => {
+                let col = sheet.display_text(CellPos::new(1, 0)).trim().to_string();
+                let c = if col.is_empty() { "B".to_string() } else { col };
+                format!("-- Aggregate summary\nSELECT COUNT(*) AS Rows, SUM({c}) AS Total, AVG({c}) AS Average, MIN({c}) AS Low, MAX({c}) AS High\nFROM \"{}\"", sheet.title)
+            }
+            _ => crate::syntax::default_sql_for_sheet(sheet),
+        };
+        self.report_sql_edit = TextEdit::new(sql);
+        self.report_mode = ReportMode::Sql;
+    }
+
+    pub fn close_report_writer(&mut self) {
+        self.show_report_writer = false;
+    }
+
+    pub fn active_report(&self) -> Option<&ReportDef> {
+        let reps = &self.workbook.active().reports;
+        reps.get(self.active_report_idx).or_else(|| reps.first())
+    }
+
+    fn active_report_mut(&mut self) -> Option<&mut ReportDef> {
+        let idx = self.active_report_idx;
+        let reps = &mut self.workbook.active_mut().reports;
+        if idx < reps.len() {
+            Some(&mut reps[idx])
+        } else {
+            reps.first_mut()
+        }
+    }
+
+    pub fn switch_report_template(&mut self, template: ReportTemplateKind) {
+        let id = self.active_report().map(|r| r.id).unwrap_or(1);
+        let rep = create_report_from_template(id, template, self.workbook.active());
+        if let Some(slot) = self.active_report_mut() {
+            *slot = rep;
+        } else {
+            self.workbook.active_mut().reports.push(rep);
+        }
+        self.report_page_idx = 0;
+        self.report_sel_band = Some(1);
+        self.report_sel_ctrl = None;
+        self.persist();
+    }
+
+    pub fn cycle_report_group_col(&mut self) {
+        let max_col = self.workbook.active().col_count.min(6);
+        if let Some(rep) = self.active_report_mut() {
+            rep.group_by_col = match rep.group_by_col {
+                None => Some(0),
+                Some(c) if c + 1 < max_col => Some(c + 1),
+                Some(_) => None,
+            };
+            let has_grp = rep.group_by_col.is_some();
+            for b in &mut rep.bands {
+                if matches!(b.kind, crate::report::BandKind::GroupHeader | crate::report::BandKind::GroupFooter) {
+                    b.visible = has_grp;
+                }
+            }
+        }
+        self.report_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn toggle_report_orientation(&mut self) {
+        if let Some(rep) = self.active_report_mut() {
+            rep.orientation = match rep.orientation {
+                PageOrientation::Portrait => PageOrientation::Landscape,
+                PageOrientation::Landscape => PageOrientation::Portrait,
+            };
+        }
+        self.persist();
+    }
+
+    pub fn set_report_accent(&mut self, hex: u32) {
+        if let Some(rep) = self.active_report_mut() {
+            rep.accent_color = hex;
+            for b in &mut rep.bands {
+                if b.kind == crate::report::BandKind::PageHeader {
+                    b.bg = Some(hex);
+                }
+            }
+        }
+        self.persist();
+    }
+
+    pub fn report_page_step(&mut self, delta: isize, total_pages: usize) {
+        if total_pages == 0 {
+            self.report_page_idx = 0;
+            return;
+        }
+        let next = (self.report_page_idx as isize + delta).clamp(0, total_pages as isize - 1);
+        self.report_page_idx = next as usize;
+    }
+
+    pub fn apply_report_param(&mut self) {
+        let val = self.report_param_edit.text.clone();
+        if let Some(rep) = self.active_report_mut() {
+            if let Some(p) = rep.parameters.first_mut() {
+                p.value = val;
+            }
+        }
+        self.report_page_idx = 0;
+        self.persist();
+    }
+
+    pub fn clear_report_param(&mut self) {
+        self.report_param_edit = TextEdit::new("");
+        self.apply_report_param();
+    }
+
+    pub fn select_report_band(&mut self, band_id: u64) {
+        self.report_sel_band = Some(band_id);
+        self.report_sel_ctrl = None;
+    }
+
+    pub fn select_report_control(&mut self, band_id: u64, ctrl_id: u64) {
+        self.report_sel_band = Some(band_id);
+        self.report_sel_ctrl = Some((band_id, ctrl_id));
+    }
+
+    pub fn toggle_report_band_visible(&mut self, band_id: u64) {
+        if let Some(rep) = self.active_report_mut() {
+            if let Some(b) = rep.bands.iter_mut().find(|b| b.id == band_id) {
+                b.visible = !b.visible;
+            }
+        }
+        self.persist();
+    }
+
+    pub fn add_report_control(&mut self, kind: ReportControlKind) {
+        let target_band = self.report_sel_band.unwrap_or(1);
+        if let Some(rep) = self.active_report_mut() {
+            let next_id = rep
+                .bands
+                .iter()
+                .flat_map(|b| b.controls.iter().map(|c| c.id))
+                .max()
+                .unwrap_or(0)
+                + 1;
+            if let Some(b) = rep.bands.iter_mut().find(|b| b.id == target_band) {
+                b.controls.push(ReportControl {
+                    id: next_id,
+                    kind,
+                    w_pct: 25.0,
+                    bold: false,
+                    italic: false,
+                    font_size: 10.0,
+                    align: HAlign::Left,
+                    color: None,
+                    bg: None,
+                });
+                self.report_sel_ctrl = Some((target_band, next_id));
+            }
+        }
+        self.persist();
+    }
+
+    pub fn delete_selected_report_control(&mut self) {
+        let Some((bid, cid)) = self.report_sel_ctrl else {
+            return;
+        };
+        if let Some(rep) = self.active_report_mut() {
+            if let Some(b) = rep.bands.iter_mut().find(|b| b.id == bid) {
+                b.controls.retain(|c| c.id != cid);
+            }
+        }
+        self.report_sel_ctrl = None;
+        self.persist();
+    }
+
+    fn export_downloads_path(&self, filename: &str) -> Option<PathBuf> {
+        let home = if cfg!(target_os = "windows") {
+            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        } else {
+            std::env::var_os("HOME")
+        }?;
+        let mut dir = PathBuf::from(home);
+        dir.push("Downloads");
+        if !dir.exists() {
+            dir.pop();
+        }
+        Some(dir.join(filename))
+    }
+
+    pub fn export_report_json(&mut self) {
+        let Some(rep) = self.active_report() else { return };
+        let safe: String = rep
+            .title
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+            .collect();
+        let Ok(json) = serde_json::to_string_pretty(rep) else { return };
+        if let Some(path) = self.export_downloads_path(&format!("{safe}.nsreport.json")) {
+            match std::fs::write(&path, json) {
+                Ok(()) => self.status_toast = Some(format!("Saved report JSON to {}", path.display())),
+                Err(e) => self.status_toast = Some(format!("Save failed: {e}")),
+            }
+        }
+    }
+
+    pub fn export_active_report_html(&mut self) {
+        let Some(rep) = self.active_report().cloned() else { return };
+        let sheet = self.workbook.active();
+        let rendered = build_report_pages(&rep, sheet, &self.report_find_edit.text, 24);
+        let html = export_report_html(&rep, sheet, &rendered);
+        let safe: String = rep
+            .title
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' })
+            .collect();
+        if let Some(path) = self.export_downloads_path(&format!("{safe}.html")) {
+            match std::fs::write(&path, html) {
+                Ok(()) => self.status_toast = Some(format!("Exported report HTML to {}", path.display())),
+                Err(e) => self.status_toast = Some(format!("Export failed: {e}")),
+            }
+        }
+    }
+
+    pub fn import_crystal_rpt_dialog(&mut self) {
+        let Some(path) = Self::pick_file_dialog(
+            "Import Crystal Reports (.rpt) — Best-Effort",
+            "Crystal Reports (*.rpt)\0*.rpt\0All Files (*.*)\0*.*\0\0",
+            &["rpt"],
+        ) else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            self.status_toast = Some("Could not read selected .rpt file".into());
+            return;
+        };
+        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("report.rpt");
+        let next_id = self.workbook.active().reports.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+        let (rep, msg) = import_crystal_rpt_best_effort(&bytes, fname, self.workbook.active(), next_id);
+        self.workbook.active_mut().reports.push(rep);
+        self.active_report_idx = self.workbook.active().reports.len().saturating_sub(1);
+        self.show_report_writer = true;
+        self.report_mode = ReportMode::Design;
+        self.report_page_idx = 0;
+        self.status_toast = Some(msg);
+        self.persist();
     }
 
     pub fn preview_step(&mut self, delta: isize, total_pages: usize) {

@@ -342,6 +342,8 @@ pub struct Sheet {
     pub hidden_cols: BTreeSet<usize>,
     #[serde(default)]
     pub page_setup: PageSetup,
+    #[serde(default)]
+    pub reports: Vec<crate::report::ReportDef>,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
 }
@@ -432,6 +434,7 @@ impl Sheet {
             col_summaries: BTreeMap::new(),
             hidden_cols: BTreeSet::new(),
             page_setup: PageSetup::default(),
+            reports: Vec::new(),
             values: HashMap::new(),
         };
         sheet.recalc();

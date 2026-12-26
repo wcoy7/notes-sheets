@@ -6,6 +6,8 @@
 
 No Electron. No bloat. Just a calm sidebar, a crisp customizable ribbon, a fast grid with pro-grade data tools, a built-in banded Report Writer, and external database connectors—all in one native binary.
 
+The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
+
 ---
 
 ## Why Does This Exist?
@@ -186,6 +188,12 @@ Available scenes:
 - **Data Grid & Print:** `data-autofilter`, `data-grouped`, `date-picker`, `grid-pro`, `col-chooser`, `page-setup`, `print-preview`
 - **Backstage & Themes:** `devex-backstage`, `devex-palette`, `devex-radial`, `devex-keytips`, `devex-dark`, `devex-blue`
 - **Reports & Data Sources:** `report-dashboard`, `report-statement`, `report-design`, `report-sql`, `data-sources`
+
+---
+
+## Credits
+
+The concept for Notes Sheets comes from **Taylor at Laravel** and [Laravel Tables](https://tables.laravel.com). Thank you, Taylor, for the idea and the inspiration.
 
 ---
 

@@ -14,6 +14,14 @@ use std::collections::{HashMap, HashSet};
 
 thread_local! {
     static ACTIVE_SKIN: StdCell<ThemeSkin> = const { StdCell::new(ThemeSkin::Sage) };
+    static WINDOW_W: StdCell<f32> = const { StdCell::new(1280.0) };
+}
+
+/// Below this window width the sidebar auto-hides (tiled / half-screen windows).
+const SIDEBAR_AUTO_HIDE_W: f32 = 960.0;
+
+pub fn window_is_narrow() -> bool {
+    WINDOW_W.with(|c| c.get()) < SIDEBAR_AUTO_HIDE_W
 }
 
 fn cur_skin() -> ThemeSkin {
@@ -156,8 +164,9 @@ const ROW_HDR_W: f32 = 42.0;
 const COL_HDR_H: f32 = 26.0;
 const ROW_H: f32 = 27.0;
 
-pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
+pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     ACTIVE_SKIN.with(|c| c.set(s.theme_skin));
+    WINDOW_W.with(|c| c.set(cx.window_width()));
 
     let mut root = row()
         .key("root")
@@ -195,7 +204,7 @@ pub fn view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
         return root;
     }
 
-    if s.sidebar_open {
+    if s.sidebar_visible() {
         root = root.child(sidebar(s));
     }
 
@@ -270,7 +279,7 @@ fn sidebar(s: &AppState) -> El {
             row().gap(2.0).items_center()
                 .child(
                     chrome_icon_btn("btn-sidebar-toggle", &icons::SIDEBAR, 15.0, true, "Toggle sidebar")
-                        .on_press(|s: &mut AppState| s.sidebar_open = !s.sidebar_open)
+                        .on_press(|s: &mut AppState| s.toggle_sidebar())
                 )
                 .child(
                     chrome_icon_btn("btn-new-folder", &icons::FOLDER_PLUS, 15.0, true, "New folder")
@@ -707,14 +716,14 @@ fn main_pane(s: &AppState) -> El {
 
 fn qat_bar(s: &AppState) -> El {
     let mut left = row().gap(2.0).items_center();
-    if !s.sidebar_open {
+    if !s.sidebar_visible() {
         if cfg!(target_os = "macos") {
             left = left.child(el().w(68.0).h(1.0));
         }
         left = left
             .child(
                 chrome_icon_btn("btn-sidebar-reopen", &icons::SIDEBAR, 15.0, true, "Show sidebar")
-                    .on_press(|s: &mut AppState| s.sidebar_open = true)
+                    .on_press(|s: &mut AppState| s.set_sidebar_visible(true))
             )
             .child(
                 chrome_icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 15.0, true, "New spreadsheet or report")
@@ -1788,8 +1797,8 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .gap(1.0)
                 .items_center()
                 .child(
-                    ribbon_large_btn("rb-view-sidebar", &icons::SIDEBAR, "Sidebar", s.sidebar_open)
-                        .on_press(|s: &mut AppState| s.sidebar_open = !s.sidebar_open)
+                    ribbon_large_btn("rb-view-sidebar", &icons::SIDEBAR, "Sidebar", s.sidebar_visible())
+                        .on_press(|s: &mut AppState| s.toggle_sidebar())
                 )
                 .child(
                     ribbon_large_btn("rb-view-charts", &icons::BAR_CHART, "Charts", s.show_charts)
@@ -2132,9 +2141,16 @@ fn status_bar(s: &AppState) -> El {
         .map(|i| i + 1)
         .unwrap_or(1);
 
-    let mut left = row().gap(10.0).items_center().grow(1.0).min_w(0.0);
+    // Width-responsive tiers so the two halves never collide in narrow windows
+    // (tiled Hyprland/Omarchy windows are often 600–700px with the sidebar open).
+    let pane_w = WINDOW_W.with(|c| c.get()) - if s.sidebar_visible() { SIDEBAR_WIDTH } else { 0.0 };
+    let tight = pane_w < 860.0; // drop zoom slider track, shorten labels
+    let narrow = pane_w < 680.0; // icon-only status buttons
+    let tiny = pane_w < 520.0; // drop zoom -/+ and long left-side text
+
+    let mut left = row().gap(if narrow { 6.0 } else { 10.0 }).items_center().grow(1.0).min_w(0.0);
     left = left.child(
-        text(format!("Sheet {idx} of {total_sheets}"))
+        text(if tight { format!("{idx}/{total_sheets}") } else { format!("Sheet {idx} of {total_sheets}") })
             .font(ui_style(11.0, 450.0, false, true))
             .color(c_text_secondary())
     );
@@ -2158,7 +2174,11 @@ fn status_bar(s: &AppState) -> El {
                             .child(icon(&icons::CHEVRON_LEFT, 10.0).color(c_text_secondary()))
                     )
                     .child(
-                        text(format!("Rows {start_r}–{end_r} of {}", sheet.row_count))
+                        text(if tight {
+                            format!("{start_r}–{end_r}")
+                        } else {
+                            format!("Rows {start_r}–{end_r} of {}", sheet.row_count)
+                        })
                             .font(ui_style(10.6, 500.0, false, true))
                             .color(c_text_secondary())
                     )
@@ -2181,15 +2201,17 @@ fn status_bar(s: &AppState) -> El {
         let mut parts = Vec::new();
         if stats.num_count > 0 {
             parts.push(format!("Sum: {:.2}", stats.sum));
-            if let Some(avg) = stats.avg {
+            if let (Some(avg), false) = (stats.avg, narrow) {
                 parts.push(format!("Avg: {:.2}", avg));
             }
         }
-        parts.push(format!("Count: {}", stats.count));
+        if !tiny || stats.num_count == 0 {
+            parts.push(format!("Count: {}", stats.count));
+        }
         left = left
             .child(el().w(1.0).h(12.0).fill(c_ribbon_divider()))
             .child(
-                text(parts.join("   ·   "))
+                text(parts.join(if narrow { " · " } else { "   ·   " }))
                     .font(ui_style(11.0, 500.0, false, true))
                     .color(c_accent_text())
                     .truncate()
@@ -2238,9 +2260,10 @@ fn status_bar(s: &AppState) -> El {
         left = left
             .child(el().w(1.0).h(12.0).fill(c_ribbon_divider()))
             .child(
-                text(format!("{mode_label} · {}", s.active.a1()))
+                text(if tiny { s.active.a1() } else { format!("{mode_label} · {}", s.active.a1()) })
                     .font(ui_style(11.0, if s.formula_point_active { 600.0 } else { 400.0 }, false, true))
                     .color(mode_color)
+                    .truncate()
             );
     }
 
@@ -2261,13 +2284,17 @@ fn status_bar(s: &AppState) -> El {
         .hover(c_hover())
         .label("Ribbon views")
         .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::RibbonModeStatusMenu))
-        .child(icon(&icons::GRID, 12.0).color(c_accent()))
-        .child(
-            text(format!("Views · {}", s.ribbon_mode.short_label()))
+        .child(icon(&icons::GRID, 12.0).color(c_accent()));
+    let views_btn = if narrow {
+        views_btn
+    } else {
+        views_btn.child(
+            text(if tight { s.ribbon_mode.short_label().to_string() } else { format!("Views · {}", s.ribbon_mode.short_label()) })
                 .font(ui_style(10.8, 500.0, false, false))
                 .color(c_text_secondary())
         )
-        .child(icon(&icons::CHEVRON_DOWN, 9.5).color(c_text_muted()));
+    }
+    .child(icon(&icons::CHEVRON_DOWN, 9.5).color(c_text_muted()));
 
     let page_scale_lbl = s.workbook.active().page_setup.scale_mode.short_label();
     let page_btn = row()
@@ -2281,12 +2308,16 @@ fn status_bar(s: &AppState) -> El {
         .hover(c_hover())
         .label("Page setup and scaling")
         .on_press(|s: &mut AppState| s.toggle_page_setup_menu())
-        .child(icon(&icons::PAGE_SETUP, 11.5).color(c_accent()))
-        .child(
-            text(format!("Page · {page_scale_lbl}"))
+        .child(icon(&icons::PAGE_SETUP, 11.5).color(c_accent()));
+    let page_btn = if narrow {
+        page_btn
+    } else {
+        page_btn.child(
+            text(if tight { page_scale_lbl.to_string() } else { format!("Page · {page_scale_lbl}") })
                 .font(ui_style(10.8, 500.0, false, true))
                 .color(c_text_secondary())
-        );
+        )
+    };
 
     let reports_btn = row()
         .key("status-reports-btn")
@@ -2299,15 +2330,19 @@ fn status_bar(s: &AppState) -> El {
         .hover(c_hover())
         .label("Open Report Writer")
         .on_press(|s: &mut AppState| s.open_report_writer())
-        .child(icon(&icons::PRINT, 11.5).color(c_accent()))
-        .child(
+        .child(icon(&icons::PRINT, 11.5).color(c_accent()));
+    let reports_btn = if narrow {
+        reports_btn
+    } else {
+        reports_btn.child(
             text("Reports")
                 .font(ui_style(10.8, 550.0, false, false))
                 .color(c_text_secondary())
-        );
+        )
+    };
 
-    let right = row()
-        .gap(6.0)
+    let mut right = row()
+        .gap(if narrow { 4.0 } else { 6.0 })
         .items_center()
         .child(reports_btn)
         .child(el().w(1.0).h(14.0).fill(c_ribbon_divider()))
@@ -2329,8 +2364,10 @@ fn status_bar(s: &AppState) -> El {
                         .font(ui_style(10.6, 500.0, false, true))
                         .color(c_text_secondary())
                 )
-        )
-        .child(
+        );
+    // When tiny, show the percentage alone (click resets); zoom -/+ stay in the View ribbon.
+    if !tiny {
+        right = right.child(
             el()
                 .key("status-zoom-out")
                 .size(18.0, 18.0)
@@ -2340,8 +2377,9 @@ fn status_bar(s: &AppState) -> El {
                 .label("Zoom out")
                 .on_press(|s: &mut AppState| s.adjust_zoom(-0.1))
                 .child(icon(&icons::MINUS, 11.0).color(c_text_secondary()))
-        )
-        .child(
+        );
+        if !tight {
+            right = right.child(
             el()
                 .w(track_w)
                 .h(14.0)
@@ -2360,8 +2398,9 @@ fn status_bar(s: &AppState) -> El {
                         .fill(c_accent())
                         .absolute(thumb_x, 2.0)
                 )
-        )
-        .child(
+            );
+        }
+        right = right.child(
             el()
                 .key("status-zoom-in")
                 .size(18.0, 18.0)
@@ -2372,6 +2411,7 @@ fn status_bar(s: &AppState) -> El {
                 .on_press(|s: &mut AppState| s.adjust_zoom(0.1))
                 .child(icon(&icons::PLUS, 11.0).color(c_text_secondary()))
         );
+    }
 
     row()
         .key("status-bar")
@@ -4314,7 +4354,7 @@ fn popover_overlay(s: &AppState) -> El {
     };
 
     if s.popover == PopoverKind::NewSidebarMenu {
-        let left_x = if s.sidebar_open {
+        let left_x = if s.sidebar_visible() {
             (SIDEBAR_WIDTH - 204.0).max(8.0)
         } else {
             96.0
@@ -4399,7 +4439,7 @@ fn popover_overlay(s: &AppState) -> El {
     }
 
     if s.popover == PopoverKind::SummaryMenu {
-        let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+        let sb_off = if s.sidebar_visible() { SIDEBAR_WIDTH } else { 0.0 };
         let sheet = s.workbook.active();
         let cx: f32 = sheet
             .visible_cols()
@@ -4427,7 +4467,7 @@ fn popover_overlay(s: &AppState) -> El {
     }
 
     if s.popover == PopoverKind::ColumnFilterMenu {
-        let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+        let sb_off = if s.sidebar_visible() { SIDEBAR_WIDTH } else { 0.0 };
         let col = s.filter_menu_col.unwrap_or(s.active.col);
         let sheet = s.workbook.active();
         let z = s.zoom;
@@ -4460,7 +4500,7 @@ fn popover_overlay(s: &AppState) -> El {
             );
     }
 
-    let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+    let sb_off = if s.sidebar_visible() { SIDEBAR_WIDTH } else { 0.0 };
     let (top_off, left_off) = match s.ribbon_mode {
         RibbonMode::Full => {
             let base_y = QAT_H + TAB_BAR_H + RIBBON_FULL_H - 4.0;
@@ -6394,7 +6434,7 @@ fn floating_mini_toolbar(s: &AppState) -> El {
     let style = sheet.get_style(s.active);
     let align = sheet.effective_align(s.active);
     let (sel_a, _sel_b) = s.selected_bounds();
-    let sb_off = if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
+    let sb_off = if s.sidebar_visible() { SIDEBAR_WIDTH } else { 0.0 };
     let rb_h = match s.ribbon_mode {
         RibbonMode::Full => QAT_H + TAB_BAR_H + RIBBON_FULL_H,
         RibbonMode::Icons => QAT_H + RIBBON_ICONS_H,

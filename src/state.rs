@@ -268,7 +268,10 @@ pub enum PopoverKind {
 
 pub struct AppState {
     pub workbook: Workbook,
+    /// Sidebar preference for full-width windows.
     pub sidebar_open: bool,
+    /// Sidebar preference for narrow (tiled / half-screen) windows; hidden by default.
+    pub sidebar_open_narrow: bool,
     pub active: CellPos,
     pub sel_end: CellPos,
     pub editing_cell: bool,
@@ -441,6 +444,7 @@ impl Default for AppState {
         Self {
             workbook,
             sidebar_open: true,
+            sidebar_open_narrow: false,
             active,
             sel_end: active,
             editing_cell: false,
@@ -575,6 +579,7 @@ impl AppState {
         Self {
             workbook,
             sidebar_open: true,
+            sidebar_open_narrow: false,
             active,
             sel_end: active,
             editing_cell: false,
@@ -1247,7 +1252,7 @@ impl AppState {
                     self.toggle_charts();
                 }
             }
-            CommandId::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
+            CommandId::ToggleSidebar => self.toggle_sidebar(),
             CommandId::RibbonFull => self.set_ribbon_mode(RibbonMode::Full),
             CommandId::RibbonIcons => self.set_ribbon_mode(RibbonMode::Icons),
             CommandId::RibbonHidden => self.set_ribbon_mode(RibbonMode::Hidden),
@@ -1305,7 +1310,7 @@ impl AppState {
             CommandId::SetPrintArea => self.workbook.active().page_setup.print_area.is_some(),
             CommandId::GroupRows => self.group_by_col.is_some() || self.popover == PopoverKind::GroupMenu,
             CommandId::ToggleCharts => self.show_charts,
-            CommandId::ToggleSidebar => self.sidebar_open,
+            CommandId::ToggleSidebar => self.sidebar_visible(),
             CommandId::RibbonFull => self.ribbon_mode == RibbonMode::Full,
             CommandId::RibbonIcons => self.ribbon_mode == RibbonMode::Icons,
             CommandId::RibbonHidden => self.ribbon_mode == RibbonMode::Hidden,
@@ -2899,6 +2904,24 @@ impl AppState {
         self.sync_editors_from_active();
         self.persist();
         self.status_toast = Some(format!("Imported {} rows from {source_name}", rows.len()));
+    }
+
+    /// Whether the sidebar is shown at the current window width. Narrow windows
+    /// (e.g. tiled side by side) keep their own preference, hidden by default.
+    pub fn sidebar_visible(&self) -> bool {
+        if crate::ui::window_is_narrow() { self.sidebar_open_narrow } else { self.sidebar_open }
+    }
+
+    pub fn set_sidebar_visible(&mut self, on: bool) {
+        if crate::ui::window_is_narrow() {
+            self.sidebar_open_narrow = on;
+        } else {
+            self.sidebar_open = on;
+        }
+    }
+
+    pub fn toggle_sidebar(&mut self) {
+        self.set_sidebar_visible(!self.sidebar_visible());
     }
 
     pub fn adjust_zoom(&mut self, delta: f32) {

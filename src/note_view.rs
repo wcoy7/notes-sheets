@@ -692,12 +692,18 @@ pub(super) fn note_pane(s: &AppState) -> El {
         .min_h(0.0)
         .fill(c_canvas_bg())
         .child(qat_bar(s))
-        .child(ribbon_tab_bar(s))
+        .child(ribbon_tab_bar(s));
+    let mut menu_top = QAT_H + TAB_BAR_H;
+    if s.active_tab_id == "file" && s.ribbon_mode != RibbonMode::Hidden {
+        pane = pane.child(ribbon_full_body(s));
+        menu_top += RIBBON_FULL_H;
+    }
+    pane = pane
         .child(note_toolbar(s))
         .child(note_editor(s))
         .child(note_status_bar(s));
     if let Some(menu) = note_menu(s) {
-        pane = pane.child(el().w_full().h_full().absolute(0.0, QAT_H + TAB_BAR_H).child(menu));
+        pane = pane.child(el().w_full().h_full().absolute(0.0, menu_top).child(menu));
     }
     pane
 }

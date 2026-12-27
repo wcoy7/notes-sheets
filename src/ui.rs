@@ -1620,6 +1620,10 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                             ribbon_small_btn("rb-file-sync-dir", &icons::FOLDER, "Show Folder", false)
                                 .on_press(|s: &mut AppState| s.open_sync_folder())
                         )
+                        .child(
+                            ribbon_small_btn("rb-file-options", &icons::PALETTE, "Options & Updates", false)
+                                .on_press(|s: &mut AppState| s.open_backstage(BackstageSection::Options))
+                        )
                 ),
         ),
         "data-get" => ribbon_group(
@@ -7104,12 +7108,14 @@ fn backstage_view(s: &AppState) -> El {
                 .child(
                     row()
                         .w_full()
+                        .gap(16.0)
                         .items_center()
                         .justify_between()
                         .child(
                             text("Recent Sheets")
                                 .font(ui_style(22.0, 700.0, false, false))
-                                .color(c_text_primary()),
+                                .color(c_text_primary())
+                                .truncate(),
                         )
                         .child(
                             row()

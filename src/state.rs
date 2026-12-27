@@ -761,11 +761,6 @@ impl AppState {
     }
 
     pub fn set_ribbon_tab_id(&mut self, tab_id: String) {
-        // Clicking the File tab opens the full-pane DevExpress/Office Backstage View!
-        if tab_id == "file" {
-            self.open_backstage(BackstageSection::Home);
-            return;
-        }
         if let Some(t) = self.ribbon_config.tab_by_id(&tab_id) {
             if let Some(b) = t.builtin {
                 self.ribbon_tab = b;

@@ -21,7 +21,7 @@ jobs:
       - name: Install the dependencies
         run: >
           pacman -Syu --noconfirm
-          actionlint editorconfig-checker git gitleaks jq markdownlint-cli2
+          actionlint diffutils editorconfig-checker git gitleaks jq markdownlint-cli2
           qt6-declarative shellcheck shfmt typos yamllint
 
       - name: Check out the plugin

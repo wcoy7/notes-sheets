@@ -20,12 +20,37 @@ The original concept comes from Taylor at Laravel and the [Laravel Tables](https
 
 ## Install
 
-### 1. Omabinder desktop app
+### Option A: Prebuilt Linux binary (fastest)
 
-You need Rust (1.99 or newer) and `make`:
+Download the archive for your architecture from the [latest GitHub Release](https://github.com/wcoy7/omabinder/releases/latest) (`omabinder-linux-x86_64.tar.gz` for x86_64 or `omabinder-linux-aarch64.tar.gz` for ARM64), then extract and install it into `~/.local`:
 
 ```sh
-omarchy pkg add rust make    # if you don't have them yet
+tar -xzf omabinder-linux-x86_64.tar.gz   # or omabinder-linux-aarch64.tar.gz
+cd omabinder-linux-x86_64
+install -Dm755 omabinder ~/.local/bin/omabinder
+install -Dm644 share/omabinder.png ~/.local/share/icons/hicolor/512x512/apps/omabinder.png
+install -d ~/.local/share/applications
+sed "s|^Exec=omabinder$|Exec=$HOME/.local/bin/omabinder|; s|^TryExec=omabinder$|TryExec=$HOME/.local/bin/omabinder|" \
+  share/omabinder.desktop > ~/.local/share/applications/omabinder.desktop
+update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
+```
+
+Verify the download checksum if you want using `SHA256SUMS.txt` from the same release (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
+
+### Option B: Build from source on Omarchy
+
+1. Install Rust (1.99 or newer) and build tools on Omarchy:
+
+```sh
+omarchy pkg add rust make git openssl pkgconf
+rustc --version
+```
+
+*(If Arch's packaged Rust is older than 1.99, install `rustup` via `omarchy pkg add rustup && rustup default stable`.)*
+
+2. Clone and build:
+
+```sh
 git clone https://github.com/wcoy7/omabinder.git omabinder
 cd omabinder
 make install
@@ -50,7 +75,7 @@ omarchy pkg add unixodbc
 make install FEATURES=odbc
 ```
 
-### 2. Omarchy bar widget plugin (optional)
+### Omarchy bar widget plugin (optional)
 
 **Dependencies:** Omarchy 4.5 / 4.6+ shell and the `omabinder` binary installed above.
 
@@ -72,11 +97,16 @@ Remove the bar widget plugin (if installed):
 omarchy plugin remove io.github.wcoy7.omabinder
 ```
 
-Remove the desktop app binary, launcher entry, and icon (from inside your cloned `omabinder` directory):
+Remove the desktop app binary, launcher entry, and icon:
 
 ```sh
-make uninstall
+rm -f ~/.local/bin/omabinder \
+      ~/.local/share/applications/omabinder.desktop \
+      ~/.local/share/icons/hicolor/512x512/apps/omabinder.png
+update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
 ```
+
+*(If you built from source and still have the cloned `omabinder` directory, `make uninstall` does the same thing.)*
 
 Your sheets, notes, and settings are kept. To remove them as well:
 

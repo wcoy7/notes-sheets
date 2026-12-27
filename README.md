@@ -20,12 +20,23 @@ The original concept comes from Taylor at Laravel and the [Laravel Tables](https
 
 ## Install
 
-### Option A: Quick install on Omarchy (prebuilt binary + bar widget)
+### Option A: Quick install on Omarchy (2 steps)
+
+Installing via `omarchy plugin add` only installs the **bar widget launcher** — it does **not** automatically install the Omabinder desktop app. Run both steps:
+
+**Step 1 — Install and enable the bar widget plugin:**
 
 ```sh
 omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
+```
+
+**Step 2 — Install the desktop app (prebuilt binary, `.desktop` entry, and icon):**
+
+```sh
 ~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/install
 ```
+
+*(Already added the plugin earlier? Run `git -C ~/.config/omarchy/plugins/io.github.wcoy7.omabinder pull` before Step 2.)*
 
 `bin/install` detects your architecture (`x86_64` or `aarch64`), downloads the matching release archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest), verifies the checksum, and installs:
 

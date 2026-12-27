@@ -4,7 +4,7 @@
 
 It fits in with the rest of the desktop: it follows your Omarchy theme live, uses the desktop's file picker and clipboard, tiles cleanly in Hyprland, and keeps everything in your home directory.
 
-Omabinder grew out of [Notes Sheets](https://github.com/wcoy7/notes-sheets). The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
+The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
 
 ---
 
@@ -14,7 +14,7 @@ You need Rust (1.99 or newer) and `make`:
 
 ```sh
 omarchy pkg add rust make    # if you don't have them yet
-git clone -b omarchy https://github.com/wcoy7/notes-sheets.git omabinder
+git clone https://github.com/wcoy7/omabinder.git omabinder
 cd omabinder
 make install
 ```
@@ -38,8 +38,6 @@ omarchy pkg add unixodbc
 make install FEATURES=odbc
 ```
 
-**Coming from Notes Sheets?** On first launch Omabinder copies your Notes Sheets sheets and settings into its own folders. Your originals are left untouched, and a sync folder you already use keeps working.
-
 ## On Omarchy
 
 - **Theme.** The **Omarchy** skin (the default) paints the app from `~/.local/state/omarchy/current/theme/colors.toml`: background, foreground, accent, muted, red, and light or dark mode. It re-themes within a second or two of `omarchy theme set`, with no restart. Pick another skin from the palette button to opt out.
@@ -47,6 +45,31 @@ make install FEATURES=odbc
 - **Files.** File and folder pickers go through the XDG desktop portal, the same dialog the rest of Omarchy uses. CSV and print exports land in your XDG Downloads folder.
 - **Clipboard.** Copy and paste use `wl-copy` / `wl-paste`, so cells paste into other apps and back.
 - **Sync.** Point it at a folder carried by Nextcloud, Syncthing, Dropbox or similar, and your sheets sync across machines with 3-way merging and keep-both on conflicts.
+
+### Bar widget plugin
+
+The `omarchy` branch also ships an Omarchy shell bar widget (`manifest.json` + `BarWidget.qml`) that launches `omabinder` from the bar.
+
+**Dependencies:** Omarchy 4.5 / 4.6+ shell and the `omabinder` binary (installed with `make install` above).
+
+**Install:**
+
+```sh
+git clone https://github.com/wcoy7/omabinder.git ~/.config/omarchy/plugins/io.github.wcoy7.omabinder
+omarchy plugin enable io.github.wcoy7.omabinder
+```
+
+**Usage:** Click the widget in the bar to run `omabinder`. Configure `label`, `tooltip`, and `onClick` in `shell.json`; defaults match `manifest.json`. Shell plugins run unsandboxed inside the long-lived `omarchy-shell` process.
+
+**Remove:**
+
+```sh
+omarchy plugin remove io.github.wcoy7.omabinder
+```
+
+Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and Markdown with `bin/format`.
+
+> **Note:** Marketplace listings clone a repository's default branch (`main`). To publish to the Omarchy Plugin Marketplace, host this plugin in a repository whose default branch contains `manifest.json`, `README.md`, `LICENSE`, and `preview.png` at the root.
 
 ---
 
@@ -191,7 +214,7 @@ Available scenes:
 
 The concept comes from **Taylor at Laravel** and [Laravel Tables](https://tables.laravel.com). Thank you, Taylor, for the idea and the inspiration.
 
-Omabinder started as [Notes Sheets](https://github.com/wcoy7/notes-sheets), and is built for [Omarchy](https://omarchy.org). It is a community app, not an official part of Omarchy.
+Omabinder is built for [Omarchy](https://omarchy.org). It is a community app, not an official part of Omarchy.
 
 ---
 

@@ -1,0 +1,16 @@
+{
+  "Exclude": [
+    "^\\.git/",
+    "^\\.claude/",
+    "^\\.agents/",
+    "^target/",
+    "^\\.DS_Store$",
+    "^LICENSE$",
+    "^Cargo\\.lock$",
+    "^src/",
+    "^share/",
+    "^Makefile$"
+  ],
+  "Verbose": false,
+  "IgnoreDefaults": false
+}

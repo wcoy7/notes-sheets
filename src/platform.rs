@@ -49,38 +49,6 @@ pub fn app_data_dir() -> Option<PathBuf> {
     Some(data_home()?.join("omabinder"))
 }
 
-/// First run after a rename: copy (never move) the settings and data of the app
-/// this grew out of into the Omabinder folders, so nothing is lost and the old
-/// app keeps working if it is still installed. OmaNotes folders are preferred
-/// over Notes Sheets ones. Does nothing once the new folders exist.
-pub fn migrate_from_notes_sheets() {
-    let pairs = [
-        (["omanotes", "notes-sheets"].map(|n| config_home().map(|d| d.join(n))), app_config_dir()),
-        (["omanotes", "NotesSheets"].map(|n| data_home().map(|d| d.join(n))), app_data_dir()),
-    ];
-    for (olds, new) in pairs {
-        let Some(new) = new else { continue };
-        if new.exists() {
-            continue;
-        }
-        if let Some(old) = olds.into_iter().flatten().find(|d| d.is_dir()) {
-            let _ = copy_dir_files(&old, &new);
-        }
-    }
-}
-
-/// Copies the regular files directly inside `from` into a new directory `to`.
-fn copy_dir_files(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)?.flatten() {
-        let path = entry.path();
-        if path.is_file() {
-            std::fs::copy(&path, to.join(entry.file_name()))?;
-        }
-    }
-    Ok(())
-}
-
 /// The user's Downloads folder per `~/.config/user-dirs.dirs`, falling back to `~/Downloads`.
 pub fn downloads_dir() -> Option<PathBuf> {
     let home = home_dir()?;
@@ -411,20 +379,6 @@ pub fn watch_omarchy_theme(waker: rune::Waker) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn migrates_notes_sheets_files_once() {
-        let root = std::env::temp_dir().join(format!("omabinder-migrate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let old = root.join("old");
-        let new = root.join("new");
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("prefs.json"), "{}").unwrap();
-        copy_dir_files(&old, &new).unwrap();
-        assert_eq!(std::fs::read_to_string(new.join("prefs.json")).unwrap(), "{}");
-        assert!(old.join("prefs.json").exists(), "original must be kept");
-        let _ = std::fs::remove_dir_all(&root);
-    }
 
     #[test]
     fn parses_user_dirs_download() {

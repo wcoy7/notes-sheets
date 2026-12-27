@@ -6982,6 +6982,55 @@ fn backstage_view(s: &AppState) -> El {
                         ),
                 )
                 .child(
+                    col()
+                        .w_full()
+                        .padding(16.0)
+                        .gap(8.0)
+                        .radius(10.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .child(
+                            text("Shared Folder Name")
+                                .font(ui_style(13.0, 650.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(
+                            text("Subfolder created inside the cloud drive you pick (defaults to Omabinder).")
+                                .font(ui_style(11.6, 400.0, false, false))
+                                .color(c_text_muted()),
+                        )
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .items_center()
+                                .child(
+                                    row()
+                                        .w(240.0)
+                                        .h(32.0)
+                                        .px(10.0)
+                                        .items_center()
+                                        .radius(7.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .child(
+                                            text_input(&s.sync_subfolder_edit, ui_style(12.4, 450.0, false, false))
+                                                .key("bs-sync-subfolder-input")
+                                                .single_line()
+                                                .w_full()
+                                                .color(c_text_primary())
+                                                .placeholder(crate::sync::DEFAULT_SUBFOLDER, c_text_muted())
+                                                .label("Shared folder name")
+                                                .on_edit(|s: &mut AppState| &mut s.sync_subfolder_edit)
+                                                .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.save_sync_subfolder()),
+                                        ),
+                                )
+                                .child(
+                                    bs_action_btn("bs-sync-subfolder-save", "Save", false)
+                                        .on_press(|s: &mut AppState| s.save_sync_subfolder()),
+                                ),
+                        ),
+                )
+                .child(
                     row()
                         .gap(8.0)
                         .child(bs_action_btn("bs-sync-choose", "Choose Folder…", true).on_press(|s: &mut AppState| s.choose_sync_folder_dialog()))

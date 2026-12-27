@@ -1,0 +1,2 @@
+[files]
+extend-exclude = [".git/", ".claude/", ".agents/", "target/", "Cargo.lock"]

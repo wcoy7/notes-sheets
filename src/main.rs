@@ -597,7 +597,6 @@ fn main() {
     // Wayland app_id: matches share/omabinder.desktop so Hyprland and the Omarchy
     // launcher pair the window with its launcher entry and icon.
     rune::set_app_id("omabinder");
-    platform::migrate_from_notes_sheets();
     rune::prewarm_gpu();
     rune::run(AppSpec::<AppState> {
         min_size: Some((760.0, 480.0)),

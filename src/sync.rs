@@ -17,22 +17,55 @@ use std::time::{Duration, SystemTime};
 const EXT: &str = "nsheet.json";
 const TICK: Duration = Duration::from_secs(2);
 const SETTLE: Duration = Duration::from_millis(700);
-const SUBFOLDER: &str = "Omabinder";
-/// Folder name used by Notes Sheets, which Omabinder grew out of. A cloud root that
-/// already has one keeps using it, so both apps can share the same sheets.
-const LEGACY_SUBFOLDER: &str = "Notes Sheets";
+pub const DEFAULT_SUBFOLDER: &str = "Omabinder";
+
+fn default_subfolder() -> String {
+    DEFAULT_SUBFOLDER.to_string()
+}
+
+/// Cleans a user-supplied shared folder name, stripping path separators and falling back
+/// to [`DEFAULT_SUBFOLDER`] when empty or invalid (e.g. `.` or `..`).
+pub fn sanitize_subfolder(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| *c != '/' && *c != '\\' && *c != '\0')
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        default_subfolder()
+    } else {
+        trimmed.to_string()
+    }
+}
 
 /// Map of `sheet_id -> FNV-1a content hash` when local state and the sync folder last agreed.
 pub type Synced = BTreeMap<u64, u64>;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SyncConfig {
     pub dir: Option<PathBuf>,
+    #[serde(default = "default_subfolder")]
+    pub subfolder: String,
     #[serde(default)]
     pub synced: Synced,
 }
 
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            dir: None,
+            subfolder: default_subfolder(),
+            synced: Synced::new(),
+        }
+    }
+}
+
 impl SyncConfig {
+    pub fn subfolder_name(&self) -> String {
+        sanitize_subfolder(&self.subfolder)
+    }
+
     pub fn storage_path() -> Option<PathBuf> {
         Workbook::storage_path().and_then(|p| p.parent().map(|d| d.join("sync.json")))
     }
@@ -79,7 +112,7 @@ impl Snapshot {
 
 pub enum Msg {
     Saved(Option<Snapshot>),
-    Choose(PathBuf),
+    Choose(PathBuf, String),
     SyncNow,
     #[allow(dead_code)]
     Flush(Sender<()>),
@@ -399,24 +432,21 @@ fn explain(e: &io::Error) -> &'static str {
     }
 }
 
-/// Resolves the target directory inside a chosen cloud root (`<dir>/Omabinder`, or an
-/// existing `<dir>/Notes Sheets`).
-pub fn settle_on(dir: &Path) -> io::Result<PathBuf> {
+/// Resolves the target directory inside a chosen cloud root (`<dir>/<subfolder>`).
+pub fn settle_on(dir: &Path, subfolder: &str) -> io::Result<PathBuf> {
+    let sub = sanitize_subfolder(subfolder);
     let my_drive = dir.join("My Drive");
     let base = if my_drive.is_dir() && is_google_drive_root(dir) {
         my_drive
     } else {
         dir.to_path_buf()
     };
-    let already = base.file_name().is_some_and(|n| n == SUBFOLDER || n == LEGACY_SUBFOLDER)
+    let already = base.file_name().is_some_and(|n| n == sub.as_str() || n == DEFAULT_SUBFOLDER)
         || scan(&base).map(|m| !m.is_empty()).unwrap_or(false);
-    let legacy = base.join(LEGACY_SUBFOLDER);
     let target = if already {
         base
-    } else if legacy.is_dir() {
-        legacy
     } else {
-        base.join(SUBFOLDER)
+        base.join(&sub)
     };
     std::fs::create_dir_all(&target)?;
     Ok(target)
@@ -457,7 +487,7 @@ pub fn drives() -> Vec<(String, PathBuf)> {
 }
 
 /// Human-friendly label for the active sync folder.
-pub fn place_label(dir: &Path) -> String {
+pub fn place_label(dir: &Path, subfolder: &str) -> String {
     let parts: Vec<String> = dir
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -478,8 +508,9 @@ pub fn place_label(dir: &Path) -> String {
     {
         return "Google Drive".into();
     }
+    let sub = sanitize_subfolder(subfolder);
     match parts.as_slice() {
-        [.., parent, last] if (last == SUBFOLDER || last == LEGACY_SUBFOLDER) && parent != "/" => {
+        [.., parent, last] if (last == &sub || last == DEFAULT_SUBFOLDER) && parent != "/" => {
             parent.clone()
         }
         [.., last] => last.clone(),
@@ -532,8 +563,8 @@ pub fn start(initial: Option<Snapshot>, waker: rune::Waker) -> SyncHandle {
                         }
                         snap = new_snap;
                     }
-                    Msg::Choose(picked) => {
-                        let res = settle_on(&picked).map_err(|e| explain(&e).to_string());
+                    Msg::Choose(picked, subfolder) => {
+                        let res = settle_on(&picked, &subfolder).map_err(|e| explain(&e).to_string());
                         let _ = ev_tx.send(SyncEvent::Chosen(res));
                         waker();
                     }
@@ -656,15 +687,18 @@ mod tests {
 
     #[test]
     fn place_labels_and_settle_on() {
-        assert_eq!(place_label(Path::new("/home/me/OneDrive/Omabinder")), "OneDrive");
-        assert_eq!(place_label(Path::new("/home/me/Dropbox/Omabinder")), "Dropbox");
-        assert_eq!(place_label(Path::new("/home/me/Nextcloud/Omabinder")), "Nextcloud");
-        assert_eq!(place_label(Path::new("/home/me/Google Drive/Omabinder")), "Google Drive");
-        assert_eq!(place_label(Path::new("/home/me/Sync/Finances/Omabinder")), "Finances");
+        assert_eq!(place_label(Path::new("/home/me/OneDrive/Omabinder"), DEFAULT_SUBFOLDER), "OneDrive");
+        assert_eq!(place_label(Path::new("/home/me/Dropbox/Omabinder"), DEFAULT_SUBFOLDER), "Dropbox");
+        assert_eq!(place_label(Path::new("/home/me/Nextcloud/Omabinder"), DEFAULT_SUBFOLDER), "Nextcloud");
+        assert_eq!(place_label(Path::new("/home/me/Google Drive/Omabinder"), DEFAULT_SUBFOLDER), "Google Drive");
+        assert_eq!(place_label(Path::new("/home/me/Sync/Finances/Omabinder"), DEFAULT_SUBFOLDER), "Finances");
+        assert_eq!(place_label(Path::new("/home/me/Sync/Work/MySheets"), "MySheets"), "Work");
 
         let tmp = TempDir::new("settle");
-        let chosen = settle_on(&tmp.0).unwrap();
-        assert_eq!(chosen, tmp.0.join(SUBFOLDER));
+        let chosen = settle_on(&tmp.0, "MySheets").unwrap();
+        assert_eq!(chosen, tmp.0.join("MySheets"));
+        assert_eq!(sanitize_subfolder("  ../bad/name\\  "), "badname");
+        assert_eq!(sanitize_subfolder("   "), DEFAULT_SUBFOLDER);
         assert!(chosen.is_dir());
     }
 }

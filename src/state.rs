@@ -142,20 +142,10 @@ impl UiPrefs {
         Some(crate::platform::app_config_dir()?.join("prefs.json"))
     }
 
-    fn legacy_storage_path() -> Option<PathBuf> {
-        Workbook::storage_path().and_then(|p| p.parent().map(|d| d.join("prefs.json")))
-    }
-
     pub fn load() -> Self {
-        let Some(mut path) = Self::storage_path() else {
+        let Some(path) = Self::storage_path() else {
             return Self::default();
         };
-        if !path.exists() {
-            // Pick up prefs saved by older Notes Sheets builds next to the workbook.
-            if let Some(legacy) = Self::legacy_storage_path().filter(|p| p.exists()) {
-                path = legacy;
-            }
-        }
         let Ok(data) = std::fs::read_to_string(path) else {
             return Self::default();
         };
@@ -285,6 +275,7 @@ pub struct AppState {
     pub clipboard: Option<(String, CellStyle, CellPos)>,
     pub status_toast: Option<String>,
     pub sync_config: SyncConfig,
+    pub sync_subfolder_edit: TextEdit,
     pub sync_trouble: Option<String>,
     pub sync_drives: Vec<(String, PathBuf)>,
     pub sync_handle: Option<SyncHandle>,
@@ -460,6 +451,7 @@ impl Default for AppState {
             clipboard: None,
             status_toast: None,
             sync_config: SyncConfig::load(),
+            sync_subfolder_edit: TextEdit::new(&SyncConfig::load().subfolder_name()),
             sync_trouble: None,
             sync_drives: sync::drives(),
             sync_handle: None,
@@ -598,6 +590,7 @@ impl AppState {
             clipboard: None,
             status_toast: None,
             sync_config: SyncConfig::default(),
+            sync_subfolder_edit: TextEdit::new(sync::DEFAULT_SUBFOLDER),
             sync_trouble: None,
             sync_drives: Vec::new(),
             sync_handle: None,
@@ -3022,10 +3015,11 @@ impl AppState {
     }
 
     pub fn sync_place_label(&self) -> String {
+        let sub = self.sync_config.subfolder_name();
         self.sync_config
             .dir
             .as_deref()
-            .map(sync::place_label)
+            .map(|d| sync::place_label(d, &sub))
             .unwrap_or_else(|| "Local".into())
     }
 
@@ -3049,7 +3043,7 @@ impl AppState {
         self.sync_config.save();
         self.notify_sync_saved();
         if let Some(d) = dir {
-            let label = sync::place_label(&d);
+            let label = sync::place_label(&d, &self.sync_config.subfolder_name());
             self.status_toast = Some(format!("Syncing sheets with {label}"));
             if let Some(handle) = &self.sync_handle {
                 let _ = handle.tx.send(SyncMsg::SyncNow);
@@ -3059,11 +3053,20 @@ impl AppState {
         }
     }
 
+    pub fn save_sync_subfolder(&mut self) {
+        let name = sync::sanitize_subfolder(&self.sync_subfolder_edit.text);
+        self.sync_config.subfolder = name.clone();
+        self.sync_subfolder_edit = TextEdit::new(&name);
+        self.sync_config.save();
+        self.status_toast = Some(format!("Shared folder name set to \"{name}\""));
+    }
+
     pub fn choose_sync_drive(&mut self, root: PathBuf) {
         self.popover = PopoverKind::None;
+        let sub = self.sync_config.subfolder_name();
         if let Some(handle) = &self.sync_handle {
-            let _ = handle.tx.send(SyncMsg::Choose(root));
-        } else if let Ok(target) = sync::settle_on(&root) {
+            let _ = handle.tx.send(SyncMsg::Choose(root, sub));
+        } else if let Ok(target) = sync::settle_on(&root, &sub) {
             self.set_sync_folder(Some(target));
         }
     }

@@ -290,6 +290,8 @@ pub struct AppState {
     pub sync_trouble: Option<String>,
     pub sync_drives: Vec<(String, PathBuf)>,
     pub sync_handle: Option<SyncHandle>,
+    pub updater_handle: Option<crate::updater::UpdaterHandle>,
+    pub update_status: crate::updater::UpdateStatus,
     pub ribbon_mode: RibbonMode,
     pub ribbon_tab: RibbonTab,
     pub active_tab_id: String,
@@ -470,6 +472,8 @@ impl Default for AppState {
             sync_trouble: None,
             sync_drives: sync::drives(),
             sync_handle: None,
+            updater_handle: None,
+            update_status: crate::updater::UpdateStatus::Idle,
             ribbon_mode: prefs.ribbon_mode,
             ribbon_tab: prefs.ribbon_tab,
             active_tab_id: prefs.active_tab_id,
@@ -613,6 +617,8 @@ impl AppState {
             sync_trouble: None,
             sync_drives: Vec::new(),
             sync_handle: None,
+            updater_handle: None,
+            update_status: crate::updater::UpdateStatus::Idle,
             ribbon_mode: RibbonMode::Full,
             ribbon_tab: RibbonTab::Home,
             active_tab_id: "home".into(),
@@ -1277,6 +1283,10 @@ impl AppState {
             CommandId::ToggleRadialMenu => self.toggle_radial_menu(),
             CommandId::ToggleKeyTips => self.toggle_keytips(),
             CommandId::OpenBackstage => self.open_backstage(BackstageSection::Home),
+            CommandId::CheckUpdates => {
+                self.open_backstage(BackstageSection::Options);
+                self.check_for_updates();
+            }
             CommandId::CycleTheme => self.cycle_theme_skin(),
             CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
             CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
@@ -3016,6 +3026,69 @@ impl AppState {
         }
         let init_snap = self.sync_snapshot();
         self.sync_handle = Some(sync::start(init_snap, waker));
+    }
+
+    pub fn start_updater(&mut self, waker: rune::Waker) {
+        let handle = crate::updater::start(waker);
+        let _ = handle.tx.send(crate::updater::UpdateMsg::Check { silent: true });
+        self.updater_handle = Some(handle);
+    }
+
+    pub fn check_for_updates(&mut self) {
+        if let Some(handle) = &self.updater_handle {
+            self.update_status = crate::updater::UpdateStatus::Checking;
+            let _ = handle.tx.send(crate::updater::UpdateMsg::Check { silent: false });
+        }
+    }
+
+    pub fn install_available_update(&mut self) {
+        if let crate::updater::UpdateStatus::Available(info) = self.update_status.clone() {
+            if let Some(handle) = &self.updater_handle {
+                self.update_status = crate::updater::UpdateStatus::Downloading(info.version.clone());
+                let _ = handle.tx.send(crate::updater::UpdateMsg::Install(info));
+            }
+        }
+    }
+
+    pub fn poll_updater(&mut self) -> bool {
+        let mut events = Vec::new();
+        if let Some(handle) = &self.updater_handle {
+            while let Ok(ev) = handle.rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        if events.is_empty() {
+            return false;
+        }
+        for crate::updater::UpdateEvent::Status(status, silent) in events {
+            match &status {
+                crate::updater::UpdateStatus::Available(info) => {
+                    if silent {
+                        self.status_toast = Some(format!(
+                            "Update v{} available — open File → Options to install",
+                            info.version
+                        ));
+                    }
+                }
+                crate::updater::UpdateStatus::UpToDate if !silent => {
+                    self.status_toast = Some(format!(
+                        "Omabinder v{} is up to date",
+                        crate::updater::CURRENT_VERSION
+                    ));
+                }
+                crate::updater::UpdateStatus::Installed(ver) => {
+                    self.status_toast = Some(format!(
+                        "Updated to v{ver} — restart Omabinder to use the new version"
+                    ));
+                }
+                crate::updater::UpdateStatus::Error(err) if !silent => {
+                    self.status_toast = Some(err.clone());
+                }
+                _ => {}
+            }
+            self.update_status = status;
+        }
+        true
     }
 
     fn sync_snapshot(&self) -> Option<SyncSnapshot> {

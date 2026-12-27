@@ -7328,6 +7328,47 @@ fn backstage_view(s: &AppState) -> El {
                                 })),
                         ),
                 )
+                .child({
+                    use crate::updater::{CURRENT_VERSION, UpdateStatus};
+                    let (status_text, can_install, busy) = match &s.update_status {
+                        UpdateStatus::Idle => (format!("Current version: v{CURRENT_VERSION}"), false, false),
+                        UpdateStatus::Checking => ("Checking GitHub Releases…".into(), false, true),
+                        UpdateStatus::UpToDate => (format!("Omabinder v{CURRENT_VERSION} is up to date."), false, false),
+                        UpdateStatus::Available(info) => (format!("Update available: v{} (current: v{CURRENT_VERSION})", info.version), true, false),
+                        UpdateStatus::Downloading(ver) => (format!("Downloading and verifying v{ver}…"), false, true),
+                        UpdateStatus::Installed(ver) => (format!("Updated to v{ver}. Restart Omabinder to use the new version."), false, false),
+                        UpdateStatus::Error(err) => (err.clone(), false, false),
+                    };
+                    let mut actions = row().gap(8.0);
+                    actions = actions.child(
+                        bs_action_btn("bs-check-updates", if busy { "Checking…" } else { "Check for Updates" }, false)
+                            .on_press(|s: &mut AppState| s.check_for_updates()),
+                    );
+                    if can_install {
+                        actions = actions.child(
+                            bs_action_btn("bs-install-update", "Download & Install", true)
+                                .on_press(|s: &mut AppState| s.install_available_update()),
+                        );
+                    }
+                    col()
+                        .w_full()
+                        .padding(16.0)
+                        .gap(8.0)
+                        .radius(10.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .child(
+                            text("Updates")
+                                .font(ui_style(13.0, 650.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(
+                            text(status_text)
+                                .font(ui_style(11.6, 400.0, false, false))
+                                .color(c_text_muted()),
+                        )
+                        .child(actions)
+                })
         }
     };
 

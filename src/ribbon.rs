@@ -224,6 +224,7 @@ pub enum CommandId {
     ToggleRadialMenu,
     ToggleKeyTips,
     OpenBackstage,
+    CheckUpdates,
     CycleTheme,
     ThemeSage,
     ThemeBlue,
@@ -339,6 +340,7 @@ impl CommandId {
         CommandId::ToggleRadialMenu,
         CommandId::ToggleKeyTips,
         CommandId::OpenBackstage,
+        CommandId::CheckUpdates,
         CommandId::CycleTheme,
         CommandId::ThemeSage,
         CommandId::ThemeBlue,
@@ -454,6 +456,7 @@ impl CommandId {
             CommandId::ToggleRadialMenu => "Radial Quick Menu",
             CommandId::ToggleKeyTips => "Toggle KeyTips",
             CommandId::OpenBackstage => "File Backstage View",
+            CommandId::CheckUpdates => "Check for Updates",
             CommandId::CycleTheme => "Cycle Theme Skin",
             CommandId::ThemeSage => "Theme: Sage",
             CommandId::ThemeBlue => "Theme: Classic Blue",
@@ -570,6 +573,7 @@ impl CommandId {
             CommandId::ToggleRadialMenu => "Open the circular radial quick menu",
             CommandId::ToggleKeyTips => "Show keyboard KeyTip badges on the ribbon",
             CommandId::OpenBackstage => "Open the full-pane File Backstage view",
+            CommandId::CheckUpdates => "Check GitHub Releases for a newer version of Omabinder",
             CommandId::CycleTheme => "Switch to the next app color skin",
             CommandId::ThemeSage => "Apply the default Sage green skin",
             CommandId::ThemeBlue => "Apply the classic Office Blue skin",
@@ -707,6 +711,7 @@ impl CommandId {
             CommandId::ToggleRadialMenu => "Radial",
             CommandId::ToggleKeyTips => "KeyTips",
             CommandId::OpenBackstage => "Backstage",
+            CommandId::CheckUpdates => "Updates",
             CommandId::CycleTheme => "Theme",
             CommandId::ThemeSage => "Sage",
             CommandId::ThemeBlue => "Blue",
@@ -852,6 +857,7 @@ impl CommandId {
             | CommandId::ToggleRadialMenu
             | CommandId::ToggleKeyTips
             | CommandId::OpenBackstage
+            | CommandId::CheckUpdates
             | CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue
@@ -986,6 +992,7 @@ impl CommandId {
             CommandId::ToggleRadialMenu => &icons::RADIAL,
             CommandId::ToggleKeyTips => &icons::KEYBOARD,
             CommandId::OpenBackstage => &icons::ALL_SHEETS,
+            CommandId::CheckUpdates => &icons::REFRESH,
             CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue

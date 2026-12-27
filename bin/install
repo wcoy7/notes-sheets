@@ -35,6 +35,27 @@ done
 PKG="omabinder-linux-${ARCH}"
 ARCHIVE="${PKG}.tar.gz"
 BASE_URL="https://github.com/${REPO}/releases/latest/download"
+TAG=""
+
+if command -v jq >/dev/null 2>&1; then
+  TAG=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null | jq -r '.tag_name // empty' || true)
+fi
+
+if [[ -n ${TAG} ]]; then
+  echo "Latest published release: ${TAG}"
+  BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+else
+  echo "Downloading from latest published release..."
+fi
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+MANIFEST="${SCRIPT_DIR}/../manifest.json"
+if [[ -n ${TAG} && -f ${MANIFEST} ]] && command -v jq >/dev/null 2>&1; then
+  WANT_VER=$(jq -r '.version // empty' "${MANIFEST}" 2>/dev/null || true)
+  if [[ -n ${WANT_VER} && "v${WANT_VER}" != "${TAG}" && "${WANT_VER}" != "${TAG}" ]]; then
+    echo "Note: plugin manifest is v${WANT_VER}, but the latest published binary release is ${TAG}."
+  fi
+fi
 
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "${TMPDIR}"' EXIT

@@ -771,9 +771,13 @@ fn qat_bar(s: &AppState) -> El {
         .items_center()
         .justify_center()
         .child(
+            // Up to 280px, but shrink (and clip) rather than spill over the
+            // toolbar icons when the window is tiled / narrow.
             el()
-                .w(280.0)
-                .max_w(360.0)
+                .w_full()
+                .max_w(280.0)
+                .min_w(0.0)
+                .clip_fade_x_edges(0.0, 10.0)
                 .child(
                     text_input(&s.title_edit, ui_style(12.8, 600.0, false, false))
                         .key("sheet-title-input")
@@ -787,6 +791,8 @@ fn qat_bar(s: &AppState) -> El {
                 )
         );
 
+    let pane_w = WINDOW_W.with(|c| c.get()) - if s.sidebar_visible() { SIDEBAR_WIDTH } else { 0.0 };
+    let compact_search = pane_w < 760.0;
     let mut search_pill = row()
         .key("qat-cmd-search")
         .h(22.0)
@@ -798,17 +804,20 @@ fn qat_bar(s: &AppState) -> El {
         .hover(c_chrome_hover())
         .label("Search commands (Ctrl+K)")
         .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_command_palette(tx))
-        .child(icon(&icons::SEARCH, 11.5).color(c_chrome_text()))
-        .child(
-            text("Search")
-                .font(ui_style(10.8, 500.0, false, false))
-                .color(c_chrome_text())
-        )
-        .child(
-            text("Ctrl+K")
-                .font(ui_style(9.6, 500.0, false, true))
-                .color(c_chrome_muted())
-        );
+        .child(icon(&icons::SEARCH, 11.5).color(c_chrome_text()));
+    if !compact_search {
+        search_pill = search_pill
+            .child(
+                text("Search")
+                    .font(ui_style(10.8, 500.0, false, false))
+                    .color(c_chrome_text())
+            )
+            .child(
+                text("Ctrl+K")
+                    .font(ui_style(9.6, 500.0, false, true))
+                    .color(c_chrome_muted())
+            );
+    }
     if s.show_keytips {
         search_pill = search_pill.child(keytip_badge("K".into()));
     }

@@ -218,6 +218,10 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.close_templates_modal();
                 return true;
             }
+            if s.show_file_new_modal {
+                s.close_file_new_modal();
+                return true;
+            }
             if s.show_new_folder_modal {
                 s.close_new_folder_modal();
                 return true;

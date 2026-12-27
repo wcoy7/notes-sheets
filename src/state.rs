@@ -222,6 +222,13 @@ impl UiPrefs {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewItemKind {
+    Note,
+    Sheet,
+    Report,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopoverKind {
     None,
     FormatMenu,
@@ -265,6 +272,10 @@ pub struct AppState {
     pub new_folder_name: TextEdit,
     pub new_folder_smart: bool,
     pub new_folder_filter: TextEdit,
+    pub show_file_new_modal: bool,
+    pub file_new_name: TextEdit,
+    pub file_new_kind: NewItemKind,
+    pub file_new_folder: Option<u64>,
     pub show_templates_modal: bool,
     pub show_charts: bool,
     pub editing_template_id: Option<u64>,
@@ -441,6 +452,10 @@ impl Default for AppState {
             new_folder_name: TextEdit::new("New Folder"),
             new_folder_smart: false,
             new_folder_filter: TextEdit::new(""),
+            show_file_new_modal: false,
+            file_new_name: TextEdit::new(""),
+            file_new_kind: NewItemKind::Sheet,
+            file_new_folder: None,
             show_templates_modal: false,
             show_charts: false,
             editing_template_id: None,
@@ -580,6 +595,10 @@ impl AppState {
             new_folder_name: TextEdit::new("New Folder"),
             new_folder_smart: false,
             new_folder_filter: TextEdit::new(""),
+            show_file_new_modal: false,
+            file_new_name: TextEdit::new(""),
+            file_new_kind: NewItemKind::Sheet,
+            file_new_folder: None,
             show_templates_modal: false,
             show_charts: false,
             editing_template_id: None,
@@ -3453,6 +3472,9 @@ impl AppState {
         self.active = CellPos::new(0, 0);
         self.sel_end = self.active;
         self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_report_writer = false;
+        self.show_print_preview = false;
         self.filter_menu_col = None;
         self.column_filters.clear();
         self.filter_text.clear();
@@ -3494,6 +3516,96 @@ impl AppState {
         self.persist();
     }
 
+    pub fn open_file_new_modal(&mut self, default_kind: NewItemKind, tx: &mut Tx) {
+        self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_report_writer = false;
+        self.show_print_preview = false;
+        self.show_file_new_modal = true;
+        self.file_new_kind = default_kind;
+        self.file_new_name = TextEdit::new("");
+        // Preselect the active folder when it's a regular (non-smart) folder.
+        self.file_new_folder = self.workbook.active_folder.filter(|fid| {
+            self.workbook.folders.iter().any(|f| f.id == *fid && !f.is_smart)
+        });
+        tx.focus("file-new-name-input", false);
+    }
+
+    pub fn close_file_new_modal(&mut self) {
+        self.show_file_new_modal = false;
+    }
+
+    pub fn confirm_file_new(&mut self) {
+        if self.editing_cell {
+            self.commit_formula_edit();
+        }
+        self.sync_title_to_model();
+        let raw_name = self.file_new_name.text.trim().to_string();
+        let kind = self.file_new_kind;
+        let folder = self.file_new_folder;
+        self.show_file_new_modal = false;
+        self.popover = PopoverKind::None;
+        self.show_backstage = false;
+        self.show_report_writer = false;
+        self.show_print_preview = false;
+        self.workbook.active_folder = folder;
+
+        match kind {
+            NewItemKind::Sheet => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| !s.is_note()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    format!("Untitled Sheet {n}")
+                } else {
+                    raw_name
+                };
+                self.workbook.add_sheet(title);
+                self.active = CellPos::new(0, 0);
+                self.sel_end = self.active;
+                self.filter_menu_col = None;
+                self.column_filters.clear();
+                self.filter_text.clear();
+                self.sort_state = None;
+                self.sort_original_rows = None;
+                self.group_by_col = None;
+                self.group_by_col_2 = None;
+                self.collapsed_groups.clear();
+                self.row_page = 0;
+                self.sync_editors_from_active();
+                self.persist();
+            }
+            NewItemKind::Note => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_note()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 {
+                        "Untitled Note".to_string()
+                    } else {
+                        format!("Untitled Note {n}")
+                    }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.note = Some(crate::note::Note::new());
+                    sheet.cells.clear();
+                }
+                self.sync_editors_from_active();
+                self.persist();
+            }
+            NewItemKind::Report => {
+                self.new_report();
+                if !raw_name.is_empty() {
+                    if let Some(rep) = self.workbook.active_mut().reports.get_mut(self.active_report_idx) {
+                        rep.title = raw_name;
+                    }
+                }
+                self.persist();
+            }
+        }
+    }
+
     pub fn open_new_folder_modal(&mut self, tx: &mut Tx) {
         self.popover = PopoverKind::None;
         self.show_new_folder_modal = true;
@@ -3517,6 +3629,9 @@ impl AppState {
         let fid = self.workbook.add_folder(name, self.new_folder_smart, filter);
         self.workbook.active_folder = Some(fid);
         self.show_new_folder_modal = false;
+        self.show_backstage = false;
+        self.show_report_writer = false;
+        self.show_print_preview = false;
         self.persist();
     }
 

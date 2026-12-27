@@ -692,11 +692,12 @@ pub(super) fn note_pane(s: &AppState) -> El {
         .min_h(0.0)
         .fill(c_canvas_bg())
         .child(qat_bar(s))
+        .child(ribbon_tab_bar(s))
         .child(note_toolbar(s))
         .child(note_editor(s))
         .child(note_status_bar(s));
     if let Some(menu) = note_menu(s) {
-        pane = pane.child(el().w_full().h_full().absolute(0.0, QAT_H).child(menu));
+        pane = pane.child(el().w_full().h_full().absolute(0.0, QAT_H + TAB_BAR_H).child(menu));
     }
     pane
 }

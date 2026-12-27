@@ -6,7 +6,7 @@ use crate::model::{
 };
 use crate::page_setup::{PageMargins, PageOrientation, PageScaleMode, PaperSize};
 use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, RibbonConfig, RibbonGroupConfig, ThemeSkin};
-use crate::state::{AppState, BackstageSection, PopoverKind, RibbonMode};
+use crate::state::{AppState, BackstageSection, NewItemKind, PopoverKind, RibbonMode};
 use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, icon, row, text, text_input};
 #[path = "note_view.rs"]
@@ -235,6 +235,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     if s.popover != PopoverKind::None {
         root = root.child(popover_overlay(s));
+    }
+
+    if s.show_file_new_modal {
+        root = root.child(file_new_modal(s));
     }
 
     if s.show_new_folder_modal {
@@ -1548,8 +1552,8 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .gap(4.0)
                 .items_center()
                 .child(
-                    ribbon_large_btn("rb-file-new", &icons::COMPOSE, "New", matches!(s.popover, PopoverKind::NewMenu))
-                        .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewMenu))
+                    ribbon_large_btn("rb-file-new", &icons::COMPOSE, "New", s.show_file_new_modal)
+                        .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_file_new_modal(NewItemKind::Sheet, tx))
                 )
                 .child(
                     ribbon_large_btn("rb-file-save", &icons::SAVE, "Save", false)
@@ -4859,6 +4863,241 @@ fn new_folder_modal(s: &AppState) -> El {
         .child(card)
 }
 
+fn file_new_modal(s: &AppState) -> El {
+    let mut folder_list = col().w_full().gap(4.0);
+
+    let all_selected = s.file_new_folder.is_none();
+    folder_list = folder_list.child(
+        row()
+            .key("file-new-folder-all")
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .gap(9.0)
+            .items_center()
+            .radius(7.0)
+            .fill(if all_selected { c_accent_pill() } else { Color::TRANSPARENT })
+            .border(1.0, if all_selected { c_accent() } else { Color::TRANSPARENT })
+            .hover(c_accent_pill())
+            .on_press(|s: &mut AppState| s.file_new_folder = None)
+            .child(icon(&icons::ALL_SHEETS, 14.0).color(if all_selected { c_accent_text() } else { c_text_secondary() }))
+            .child(
+                text("All Items (No Folder)")
+                    .font(ui_style(12.6, if all_selected { 600.0 } else { 450.0 }, false, false))
+                    .color(if all_selected { c_accent_text() } else { c_text_primary() }),
+            ),
+    );
+
+    for folder in s.workbook.folders.iter().filter(|f| !f.is_smart) {
+        let fid = folder.id;
+        let selected = s.file_new_folder == Some(fid);
+        folder_list = folder_list.child(
+            row()
+                .key(format!("file-new-folder-{fid}"))
+                .w_full()
+                .h(34.0)
+                .px(10.0)
+                .gap(9.0)
+                .items_center()
+                .radius(7.0)
+                .fill(if selected { c_accent_pill() } else { Color::TRANSPARENT })
+                .border(1.0, if selected { c_accent() } else { Color::TRANSPARENT })
+                .hover(c_accent_pill())
+                .on_press(move |s: &mut AppState| s.file_new_folder = Some(fid))
+                .child(icon(&icons::FOLDER, 14.0).color(if selected { c_accent_text() } else { c_text_secondary() }))
+                .child(
+                    text(folder.name.clone())
+                        .font(ui_style(12.6, if selected { 600.0 } else { 450.0 }, false, false))
+                        .color(if selected { c_accent_text() } else { c_text_primary() })
+                        .truncate(),
+                ),
+        );
+    }
+
+    let type_options = [
+        (NewItemKind::Note, "Note", &icons::DOC_TEXT),
+        (NewItemKind::Sheet, "Sheet", &icons::COMPOSE),
+        (NewItemKind::Report, "Report", &icons::PRINT),
+    ];
+    let mut type_row = row().grow(1.0).gap(6.0);
+    for (kind, label, ic) in type_options {
+        let active = s.file_new_kind == kind;
+        type_row = type_row.child(
+            row()
+                .key(format!("file-new-kind-{label}"))
+                .grow(1.0)
+                .h(32.0)
+                .px(10.0)
+                .gap(6.0)
+                .center()
+                .radius(7.0)
+                .fill(if active { c_accent_pill() } else { c_ribbon_bg() })
+                .border(if active { 1.5 } else { 1.0 }, if active { c_accent() } else { c_border() })
+                .hover(c_accent_pill())
+                .on_press(move |s: &mut AppState| s.file_new_kind = kind)
+                .child(icon(ic, 13.5).color(if active { c_accent_text() } else { c_text_secondary() }))
+                .child(
+                    text(label)
+                        .font(ui_style(12.2, if active { 650.0 } else { 500.0 }, false, false))
+                        .color(if active { c_accent_text() } else { c_text_primary() }),
+                ),
+        );
+    }
+
+    let placeholder = match s.file_new_kind {
+        NewItemKind::Note => "Untitled Note",
+        NewItemKind::Sheet => "Untitled Sheet",
+        NewItemKind::Report => "Untitled Report",
+    };
+
+    let card = col()
+        .key("file-new-modal")
+        .w(460.0)
+        .padding(20.0)
+        .gap(14.0)
+        .radius(14.0)
+        .fill(c_canvas_bg())
+        .border(1.0, c_popover_border())
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    text("New File")
+                        .font(ui_style(16.0, 700.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    el()
+                        .key("file-new-close")
+                        .size(26.0, 26.0)
+                        .center()
+                        .radius(6.0)
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.close_file_new_modal())
+                        .child(icon(&icons::CLOSE, 13.0).color(c_text_secondary())),
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    text("Folder")
+                        .font(ui_style(11.6, 600.0, false, false))
+                        .color(c_text_muted()),
+                )
+                .child(
+                    el()
+                        .w_full()
+                        .min_h(120.0)
+                        .max_h(210.0)
+                        .padding(8.0)
+                        .radius(8.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .scroll(ScrollSpec::default())
+                        .child(folder_list),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .items_center()
+                .child(
+                    text("Name:")
+                        .font(ui_style(12.6, 500.0, false, false))
+                        .color(c_text_primary())
+                        .w(48.0),
+                )
+                .child(
+                    el()
+                        .grow(1.0)
+                        .h(32.0)
+                        .px(10.0)
+                        .items_center()
+                        .radius(7.0)
+                        .fill(c_canvas_bg())
+                        .border(2.0, Color::srgba_u8(0x2E, 0x7D, 0x4F, 0x88))
+                        .child(
+                            text_input(&s.file_new_name, ui_style(12.6, 450.0, false, false))
+                                .key("file-new-name-input")
+                                .single_line()
+                                .w_full()
+                                .color(c_text_primary())
+                                .placeholder(placeholder, c_text_muted())
+                                .label("New file name")
+                                .on_edit(|s: &mut AppState| &mut s.file_new_name)
+                                .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.confirm_file_new()),
+                        ),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .items_center()
+                .child(
+                    text("Type:")
+                        .font(ui_style(12.6, 500.0, false, false))
+                        .color(c_text_primary())
+                        .w(48.0),
+                )
+                .child(type_row),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .child(
+                    el()
+                        .key("btn-file-new-cancel")
+                        .w(74.0)
+                        .h(30.0)
+                        .center()
+                        .radius(7.0)
+                        .fill(Color::srgb(0xEAECE9))
+                        .hover(Color::srgb(0xDFE2DD))
+                        .on_press(|s: &mut AppState| s.close_file_new_modal())
+                        .child(
+                            text("Cancel")
+                                .font(ui_style(12.5, 500.0, false, false))
+                                .color(c_text_primary()),
+                        ),
+                )
+                .child(
+                    el()
+                        .key("btn-file-new-create")
+                        .w(78.0)
+                        .h(30.0)
+                        .center()
+                        .radius(7.0)
+                        .fill(c_accent())
+                        .hover(c_accent_text())
+                        .on_press(|s: &mut AppState| s.confirm_file_new())
+                        .child(
+                            text("Create")
+                                .font(ui_style(12.5, 600.0, false, false))
+                                .color(c_canvas_bg()),
+                        ),
+                ),
+        );
+
+    el()
+        .key("file-new-backdrop")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0)
+        .center()
+        .fill(Color::srgba_u8(0, 0, 0, 0x38))
+        .on_press(|s: &mut AppState| s.close_file_new_modal())
+        .child(card)
+}
+
 fn charts_panel(s: &AppState) -> El {
     let sheet = s.workbook.active();
     let mut cards_row = row().key("charts-cards").w_full().gap(12.0).items_stretch();
@@ -6875,12 +7114,8 @@ fn backstage_view(s: &AppState) -> El {
                         .child(
                             row()
                                 .gap(8.0)
-                                .child(bs_action_btn("bs-new", "New Sheet", true).on_press(|s: &mut AppState| {
-                                    s.new_sheet();
-                                    s.close_backstage();
-                                }))
-                                .child(bs_action_btn("bs-new-report", "New Report", false).on_press(|s: &mut AppState| {
-                                    s.new_report();
+                                .child(bs_action_btn("bs-new", "New…", true).on_press(|s: &mut AppState, tx: &mut rune::Tx| {
+                                    s.open_file_new_modal(NewItemKind::Sheet, tx);
                                 }))
                                 .child(bs_action_btn("bs-save", "Save Workbook", false).on_press(|s: &mut AppState| s.save_now()))
                                 .child(bs_action_btn("bs-dup", "Duplicate Active", false).on_press(|s: &mut AppState| {

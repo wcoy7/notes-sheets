@@ -1,10 +1,10 @@
 [package]
-name = "omanotes"
+name = "omabinder"
 version = "0.1.0"
 edition = "2024"
 description = "A notes-style native spreadsheet and report writer for Omarchy, built with Rune."
 license = "MIT"
-repository = "https://github.com/ValleyInv/OmaNotes"
+repository = "https://github.com/wcoy7/notes-sheets"
 
 [dependencies]
 calamine = "0.40.0"

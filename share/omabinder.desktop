@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=OmaNotes
+Name=Omabinder
 GenericName=Spreadsheet
 Comment=Notes-style spreadsheet and report writer for Omarchy
-Exec=omanotes
-TryExec=omanotes
-Icon=omanotes
+Exec=omabinder
+TryExec=omabinder
+Icon=omabinder
 Terminal=false
 Categories=Office;Spreadsheet;
 Keywords=sheets;budget;excel;numbers;csv;reports;
 StartupNotify=true
-StartupWMClass=omanotes
+StartupWMClass=omabinder

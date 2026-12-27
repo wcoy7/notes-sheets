@@ -1,10 +1,10 @@
-# OmaNotes
+# Omabinder
 
-**OmaNotes** is a notes-style spreadsheet and report writer for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune): a calm sidebar of sheets and folders, a fast grid with a real formula engine, live charts, a banded Report Writer, and connectors for SQLite, PostgreSQL, MySQL, SQL Server and REST/JSON/CSV, all in one binary.
+**Omabinder** is a notes-style spreadsheet and report writer for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune): a calm sidebar of sheets and folders, a fast grid with a real formula engine, live charts, a banded Report Writer, and connectors for SQLite, PostgreSQL, MySQL, SQL Server and REST/JSON/CSV, all in one binary.
 
 It fits in with the rest of the desktop: it follows your Omarchy theme live, uses the desktop's file picker and clipboard, tiles cleanly in Hyprland, and keeps everything in your home directory.
 
-OmaNotes grew out of [Notes Sheets](https://github.com/wcoy7/notes-sheets). The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
+Omabinder grew out of [Notes Sheets](https://github.com/wcoy7/notes-sheets). The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
 
 ---
 
@@ -14,8 +14,8 @@ You need Rust (1.99 or newer) and `make`:
 
 ```sh
 omarchy pkg add rust make    # if you don't have them yet
-git clone https://github.com/ValleyInv/OmaNotes.git
-cd OmaNotes
+git clone -b omarchy https://github.com/wcoy7/notes-sheets.git omabinder
+cd omabinder
 make install
 ```
 
@@ -23,11 +23,11 @@ make install
 
 | What | Where |
 | --- | --- |
-| Binary | `~/.local/bin/omanotes` |
-| Launcher entry | `~/.local/share/applications/omanotes.desktop` (open it with `Super + Space`) |
-| Icon | `~/.local/share/icons/hicolor/512x512/apps/omanotes.png` |
-| Sheets, folders, templates, sync state | `~/.local/share/omanotes/` |
-| Settings (UI prefs, data sources) | `~/.config/omanotes/` |
+| Binary | `~/.local/bin/omabinder` |
+| Launcher entry | `~/.local/share/applications/omabinder.desktop` (open it with `Super + Space`) |
+| Icon | `~/.local/share/icons/hicolor/512x512/apps/omabinder.png` |
+| Sheets, folders, templates, sync state | `~/.local/share/omabinder/` |
+| Settings (UI prefs, data sources) | `~/.config/omabinder/` |
 
 `make uninstall` removes the binary, launcher entry and icon, and keeps your sheets and settings. `make test` runs the test suite. Set `PREFIX=` to install somewhere other than `~/.local`.
 
@@ -38,12 +38,12 @@ omarchy pkg add unixodbc
 make install FEATURES=odbc
 ```
 
-**Coming from Notes Sheets?** On first launch OmaNotes copies your Notes Sheets sheets and settings into its own folders. Your originals are left untouched, and a sync folder you already use keeps working.
+**Coming from Notes Sheets?** On first launch Omabinder copies your Notes Sheets sheets and settings into its own folders. Your originals are left untouched, and a sync folder you already use keeps working.
 
 ## On Omarchy
 
 - **Theme.** The **Omarchy** skin (the default) paints the app from `~/.local/state/omarchy/current/theme/colors.toml`: background, foreground, accent, muted, red, and light or dark mode. It re-themes within a second or two of `omarchy theme set`, with no restart. Pick another skin from the palette button to opt out.
-- **Hyprland.** The window's app id is `omanotes`, so window rules can match `class:omanotes`. In a tiled, half-width window the sidebar hides itself and the status bar compacts; widen the window and the sidebar comes back.
+- **Hyprland.** The window's app id is `omabinder`, so window rules can match `class:omabinder`. In a tiled, half-width window the sidebar hides itself and the status bar compacts; widen the window and the sidebar comes back.
 - **Files.** File and folder pickers go through the XDG desktop portal, the same dialog the rest of Omarchy uses. CSV and print exports land in your XDG Downloads folder.
 - **Clipboard.** Copy and paste use `wl-copy` / `wl-paste`, so cells paste into other apps and back.
 - **Sync.** Point it at a folder carried by Nextcloud, Syncthing, Dropbox or similar, and your sheets sync across machines with 3-way merging and keep-both on conflicts.
@@ -165,7 +165,7 @@ cargo run --release
 Debug builds can render PNG snapshots of built-in scenes without opening a window (release builds ignore `--snap`):
 
 ```sh
-./target/debug/omanotes --snap lisbon.png --scene lisbon --size 1080x700 --scale 2 --settle
+./target/debug/omabinder --snap lisbon.png --scene lisbon --size 1080x700 --scale 2 --settle
 ```
 
 Available scenes:
@@ -181,7 +181,7 @@ Available scenes:
 
 The concept comes from **Taylor at Laravel** and [Laravel Tables](https://tables.laravel.com). Thank you, Taylor, for the idea and the inspiration.
 
-OmaNotes started as [Notes Sheets](https://github.com/wcoy7/notes-sheets), and is built for [Omarchy](https://omarchy.org). It is a community app, not an official part of Omarchy.
+Omabinder started as [Notes Sheets](https://github.com/wcoy7/notes-sheets), and is built for [Omarchy](https://omarchy.org). It is a community app, not an official part of Omarchy.
 
 ---
 

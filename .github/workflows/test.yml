@@ -28,4 +28,4 @@ jobs:
       - name: Validate desktop entry
         run: |
           pacman -S --noconfirm --needed desktop-file-utils
-          desktop-file-validate share/omanotes.desktop
+          desktop-file-validate share/omabinder.desktop

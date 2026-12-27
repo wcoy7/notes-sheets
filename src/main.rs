@@ -559,9 +559,9 @@ fn scene_data_sources(s: &mut AppState) {
 }
 
 fn main() {
-    // Wayland app_id: matches share/omanotes.desktop so Hyprland and the Omarchy
+    // Wayland app_id: matches share/omabinder.desktop so Hyprland and the Omarchy
     // launcher pair the window with its launcher entry and icon.
-    rune::set_app_id("omanotes");
+    rune::set_app_id("omabinder");
     platform::migrate_from_notes_sheets();
     rune::prewarm_gpu();
     rune::run(AppSpec::<AppState> {
@@ -615,6 +615,6 @@ fn main() {
             s.poll_sync() | theme_changed
         }),
         on_key: Some(handle_key),
-        ..AppSpec::new("OmaNotes", (1080.0, 700.0), AppState::default, ui::view)
+        ..AppSpec::new("Omabinder", (1080.0, 700.0), AppState::default, ui::view)
     });
 }

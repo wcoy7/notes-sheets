@@ -17,7 +17,7 @@ const TST_TABLE_DATA_LIST_ARCHIVE: u64 = 6005;
 const TST_RICH_TEXT_PAYLOAD_ARCHIVE: u64 = 6218;
 
 /// Parse an Apple Numbers (`.numbers`) file (single-file ZIP archive or macOS package directory)
-/// into one or more OmaNotes `Sheet`s.
+/// into one or more Omabinder `Sheet`s.
 pub fn parse_numbers_file(path: &Path, start_id: u64) -> Result<Vec<Sheet>, String> {
     let base_name = clean_stem(path);
     let mut iwa_blobs: Vec<(String, Vec<u8>)> = Vec::new();

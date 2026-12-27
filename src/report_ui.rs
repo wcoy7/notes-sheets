@@ -970,7 +970,7 @@ fn design_canvas(
         .fill(Color::srgb(0xFFFFFF))
         .border(1.0, Color::srgb(0xCFD5D0))
         .child(
-            text("Crystal Formula Translator → OmaNotes")
+            text("Crystal Formula Translator → Omabinder")
                 .font(ui_style(9.8, 700.0, false, false))
                 .color(accent),
         )

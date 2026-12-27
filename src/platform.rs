@@ -3,8 +3,8 @@
 //! Everything here follows the XDG base-directory and user-dirs specs so the
 //! app keeps its settings and data entirely inside the user's home:
 //!
-//! * settings  → `$XDG_CONFIG_HOME/omanotes` (default `~/.config/omanotes`)
-//! * data      → `$XDG_DATA_HOME/omanotes`   (default `~/.local/share/omanotes`)
+//! * settings  → `$XDG_CONFIG_HOME/omabinder` (default `~/.config/omabinder`)
+//! * data      → `$XDG_DATA_HOME/omabinder`   (default `~/.local/share/omabinder`)
 //! * downloads → `xdg-user-dir DOWNLOAD`     (default `~/Downloads`)
 //!
 //! File and folder pickers go through the XDG desktop portal (Rune's
@@ -39,30 +39,33 @@ pub fn state_home() -> Option<PathBuf> {
     xdg_dir("XDG_STATE_HOME", ".local/state")
 }
 
-/// Where settings live: `$XDG_CONFIG_HOME/omanotes`.
+/// Where settings live: `$XDG_CONFIG_HOME/omabinder`.
 pub fn app_config_dir() -> Option<PathBuf> {
-    Some(config_home()?.join("omanotes"))
+    Some(config_home()?.join("omabinder"))
 }
 
-/// Where the workbook and sync state live: `$XDG_DATA_HOME/omanotes`.
+/// Where the workbook and sync state live: `$XDG_DATA_HOME/omabinder`.
 pub fn app_data_dir() -> Option<PathBuf> {
-    Some(data_home()?.join("omanotes"))
+    Some(data_home()?.join("omabinder"))
 }
 
-/// First run after the rename from Notes Sheets: copy (never move) its settings
-/// and data into the OmaNotes folders, so nothing is lost and Notes Sheets keeps
-/// working if it is still installed. Does nothing once the new folders exist.
+/// First run after a rename: copy (never move) the settings and data of the app
+/// this grew out of into the Omabinder folders, so nothing is lost and the old
+/// app keeps working if it is still installed. OmaNotes folders are preferred
+/// over Notes Sheets ones. Does nothing once the new folders exist.
 pub fn migrate_from_notes_sheets() {
     let pairs = [
-        (config_home().map(|d| d.join("notes-sheets")), app_config_dir()),
-        (data_home().map(|d| d.join("NotesSheets")), app_data_dir()),
+        (["omanotes", "notes-sheets"].map(|n| config_home().map(|d| d.join(n))), app_config_dir()),
+        (["omanotes", "NotesSheets"].map(|n| data_home().map(|d| d.join(n))), app_data_dir()),
     ];
-    for (old, new) in pairs {
-        let (Some(old), Some(new)) = (old, new) else { continue };
-        if new.exists() || !old.is_dir() {
+    for (olds, new) in pairs {
+        let Some(new) = new else { continue };
+        if new.exists() {
             continue;
         }
-        let _ = copy_dir_files(&old, &new);
+        if let Some(old) = olds.into_iter().flatten().find(|d| d.is_dir()) {
+            let _ = copy_dir_files(&old, &new);
+        }
     }
 }
 
@@ -411,7 +414,7 @@ mod tests {
 
     #[test]
     fn migrates_notes_sheets_files_once() {
-        let root = std::env::temp_dir().join(format!("omanotes-migrate-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("omabinder-migrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let old = root.join("old");
         let new = root.join("new");

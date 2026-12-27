@@ -481,7 +481,7 @@ pub fn create_report_from_template(
                 mk(
                     ReportControlKind::AddressBlock {
                         title: "SHIP FROM".into(),
-                        lines: vec!["OmaNotes Warehouse".into(), "2001 Meridian Way".into(), "Portland, OR 97204".into()],
+                        lines: vec!["Omabinder Warehouse".into(), "2001 Meridian Way".into(), "Portland, OR 97204".into()],
                     },
                     50.0,
                     false,
@@ -910,7 +910,7 @@ pub fn eval_report_formula_label(expr: &str, sheet: &Sheet, row: Option<usize>) 
     }
 }
 
-/// Translates common SAP Crystal Reports formula idioms into OmaNotes syntax.
+/// Translates common SAP Crystal Reports formula idioms into Omabinder syntax.
 pub fn translate_crystal_formula(crystal: &str) -> String {
     let mut s = crystal.trim().to_string();
     if s.is_empty() {

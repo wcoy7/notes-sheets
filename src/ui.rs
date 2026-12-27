@@ -265,7 +265,7 @@ fn sidebar(s: &AppState) -> El {
             row().items_center().pl(4.0).gap(6.0)
                 .child(icon(&icons::ALL_SHEETS, 14.0).color(c_chrome_text()))
                 .child(
-                    text("OmaNotes")
+                    text("Omabinder")
                         .font(ui_style(12.2, 650.0, false, false))
                         .color(c_chrome_text())
                 )

@@ -137,7 +137,7 @@ impl Default for UiPrefs {
 }
 
 impl UiPrefs {
-    /// UI settings live with the other settings in `$XDG_CONFIG_HOME/omanotes/`.
+    /// UI settings live with the other settings in `$XDG_CONFIG_HOME/omabinder/`.
     pub fn storage_path() -> Option<PathBuf> {
         Some(crate::platform::app_config_dir()?.join("prefs.json"))
     }

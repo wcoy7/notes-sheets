@@ -17,8 +17,8 @@ use std::time::{Duration, SystemTime};
 const EXT: &str = "nsheet.json";
 const TICK: Duration = Duration::from_secs(2);
 const SETTLE: Duration = Duration::from_millis(700);
-const SUBFOLDER: &str = "OmaNotes";
-/// Folder name used by Notes Sheets, which OmaNotes grew out of. A cloud root that
+const SUBFOLDER: &str = "Omabinder";
+/// Folder name used by Notes Sheets, which Omabinder grew out of. A cloud root that
 /// already has one keeps using it, so both apps can share the same sheets.
 const LEGACY_SUBFOLDER: &str = "Notes Sheets";
 
@@ -367,7 +367,7 @@ fn scan(dir: &Path) -> io::Result<BTreeMap<String, Stamp>> {
 
 /// Atomic temp-file write + rename so cloud sync daemons never observe half-written files.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let part = path.with_file_name(format!(".omanotes-{}.tmp", std::process::id()));
+    let part = path.with_file_name(format!(".omabinder-{}.tmp", std::process::id()));
     std::fs::write(&part, bytes)
         .and_then(|()| std::fs::rename(&part, path))
         .inspect_err(|_| {
@@ -399,7 +399,7 @@ fn explain(e: &io::Error) -> &'static str {
     }
 }
 
-/// Resolves the target directory inside a chosen cloud root (`<dir>/OmaNotes`, or an
+/// Resolves the target directory inside a chosen cloud root (`<dir>/Omabinder`, or an
 /// existing `<dir>/Notes Sheets`).
 pub fn settle_on(dir: &Path) -> io::Result<PathBuf> {
     let my_drive = dir.join("My Drive");
@@ -562,7 +562,7 @@ pub fn start(initial: Option<Snapshot>, waker: rune::Waker) -> SyncHandle {
 }
 
 pub fn pick_folder_dialog() -> Option<PathBuf> {
-    crate::platform::pick_folder("Keep OmaNotes in a folder").ok().flatten()
+    crate::platform::pick_folder("Keep Omabinder in a folder").ok().flatten()
 }
 
 pub fn open_folder_in_shell(dir: &Path) {
@@ -577,7 +577,7 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let p = std::env::temp_dir().join(format!("omanotes-sync-{name}-{}", std::process::id()));
+            let p = std::env::temp_dir().join(format!("omabinder-sync-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
             std::fs::create_dir_all(&p).unwrap();
             Self(p)
@@ -656,11 +656,11 @@ mod tests {
 
     #[test]
     fn place_labels_and_settle_on() {
-        assert_eq!(place_label(Path::new("/home/me/OneDrive/OmaNotes")), "OneDrive");
-        assert_eq!(place_label(Path::new("/home/me/Dropbox/OmaNotes")), "Dropbox");
-        assert_eq!(place_label(Path::new("/home/me/Nextcloud/OmaNotes")), "Nextcloud");
-        assert_eq!(place_label(Path::new("/home/me/Google Drive/OmaNotes")), "Google Drive");
-        assert_eq!(place_label(Path::new("/home/me/Sync/Finances/OmaNotes")), "Finances");
+        assert_eq!(place_label(Path::new("/home/me/OneDrive/Omabinder")), "OneDrive");
+        assert_eq!(place_label(Path::new("/home/me/Dropbox/Omabinder")), "Dropbox");
+        assert_eq!(place_label(Path::new("/home/me/Nextcloud/Omabinder")), "Nextcloud");
+        assert_eq!(place_label(Path::new("/home/me/Google Drive/Omabinder")), "Google Drive");
+        assert_eq!(place_label(Path::new("/home/me/Sync/Finances/Omabinder")), "Finances");
 
         let tmp = TempDir::new("settle");
         let chosen = settle_on(&tmp.0).unwrap();

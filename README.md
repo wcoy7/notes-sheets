@@ -1,6 +1,6 @@
 # Omabinder
 
-**Omabinder** is a notes-style spreadsheet and report writer for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune): a calm sidebar of sheets and folders, a fast grid with a real formula engine, live charts, a banded Report Writer, and connectors for SQLite, PostgreSQL, MySQL, SQL Server and REST/JSON/CSV, all in one binary.
+**Omabinder** keeps notes, spreadsheets and reports together for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune): a calm sidebar of notes, sheets and folders, a rich Markdown note editor, a fast grid with a real formula engine, live charts, a banded Report Writer, and connectors for SQLite, PostgreSQL, MySQL, SQL Server and REST/JSON/CSV, all in one binary.
 
 It fits in with the rest of the desktop: it follows your Omarchy theme live, uses the desktop's file picker and clipboard, tiles cleanly in Hyprland, and keeps everything in your home directory.
 
@@ -51,6 +51,16 @@ make install FEATURES=odbc
 ---
 
 ## Features
+
+### Notes: A Full Markdown Editor
+
+Pick **New → Note** to get a document beside your sheets, in the same folders and sync.
+
+- **Formatted as you type.** Headings, bulleted and numbered lists (Tab and Shift+Tab nest them), quotes, code blocks, dividers, links and inline code, with a paragraph-style menu and toolbar.
+- **Full font control.** Any installed font family, any size (Ctrl+[ and Ctrl+] step it), bold, italic, underline, strikethrough and text colour (twelve swatches or any hex colour). Each applies to the selection, or to what you type next. Each note also has its own default font, size, line spacing and page width.
+- **Images inline.** Paste a screenshot or a copied image with Ctrl+V, paste image files from the file manager, or use the image button. Images are stored inside the note, so they sync and export with it, and S, M, L and Fit resize the selected image.
+- **Markdown underneath.** Notes are saved as Markdown. Fonts and colours are written as `<span style>` tags that other Markdown apps also understand. Switch to **Markdown** in the status bar to edit the source directly, copy a note as Markdown, export it to a `.md` file with its images in a folder beside it, or import a `.md` file and the local images it links.
+- **Autosave.** Changes are saved a moment after you stop typing, and when you switch notes.
 
 ### Formula Engine (75+ Functions)
 Full tokenizer, recursive-descent parser, cycle detection (`#CYCLE!`), relative/absolute reference shifting (`$A$1`, `$A1`, `A$1`), **interactive point mode** (navigate and select cell/range references with arrow keys while editing a formula), and all your favorite error messages (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`, `#ERROR!`).

@@ -9,6 +9,9 @@ use crate::ribbon::{CommandCategory, CommandId, CustomizePane, CustomizeTarget, 
 use crate::state::{AppState, BackstageSection, PopoverKind, RibbonMode};
 use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, icon, row, text, text_input};
+#[path = "note_view.rs"]
+mod note_view;
+
 use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
 
@@ -208,11 +211,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         root = root.child(sidebar(s));
     }
 
-    root = root.child(main_pane(s));
+    let note_active = s.active_is_note();
+    root = root.child(if note_active { note_view::note_pane(s) } else { main_pane(s) });
 
     // Floating Mini Toolbar on multi-cell range selection (DevExpress Bars)
     let (sel_a, sel_b) = s.selected_bounds();
     if sel_a != sel_b
+        && !note_active
         && !s.hide_mini_toolbar
         && !s.editing_cell
         && s.popover == PopoverKind::None
@@ -281,7 +286,7 @@ fn sidebar(s: &AppState) -> El {
                         .on_press(|s: &mut AppState, tx: &mut rune::Tx| s.open_new_folder_modal(tx))
                 )
                 .child(
-                    chrome_icon_btn("btn-new-sheet", &icons::COMPOSE, 15.0, true, "New spreadsheet or report")
+                    chrome_icon_btn("btn-new-sheet", &icons::COMPOSE, 15.0, true, "New spreadsheet, note or report")
                         .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewSidebarMenu))
                 )
         );
@@ -718,7 +723,7 @@ fn qat_bar(s: &AppState) -> El {
                     .on_press(|s: &mut AppState| s.set_sidebar_visible(true))
             )
             .child(
-                chrome_icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 15.0, true, "New spreadsheet or report")
+                chrome_icon_btn("btn-new-sheet-collapsed", &icons::COMPOSE, 15.0, true, "New spreadsheet, note or report")
                     .on_press(|s: &mut AppState| s.toggle_popover(PopoverKind::NewSidebarMenu))
             )
             .child(el().w(1.0).h(16.0).mx(4.0).fill(c_chrome_hover()));
@@ -4345,6 +4350,10 @@ fn popover_overlay(s: &AppState) -> El {
                 .child(
                     ribbon_mode_menu_item("new-opt-sheet", &icons::COMPOSE, "Spreadsheet", false)
                         .on_press(|s: &mut AppState| s.new_sheet())
+                )
+                .child(
+                    ribbon_mode_menu_item("new-opt-note", &icons::DOC_TEXT, "Note", false)
+                        .on_press(|s: &mut AppState| s.new_note())
                 )
                 .child(
                     ribbon_mode_menu_item("new-opt-report", &icons::PRINT, "Report", false)

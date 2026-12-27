@@ -5,6 +5,8 @@ mod excel;
 mod formula;
 mod icons;
 mod model;
+mod note;
+mod note_state;
 mod numbers;
 mod page_setup;
 mod platform;
@@ -118,6 +120,25 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         return false;
+    }
+
+    // A note handles its own keys; outside its text field, only app-wide shortcuts apply.
+    if s.active_is_note() && !s.show_backstage && !s.show_report_writer {
+        if s.note.menu != crate::note_state::NoteMenu::None && matches!(ev.key, Key::Escape) {
+            s.note.menu = crate::note_state::NoteMenu::None;
+            return true;
+        }
+        if ev.mods.cmd {
+            match &ev.key {
+                Key::Command(c) if *c == 'k' => { s.open_command_palette(tx); return true; }
+                Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
+                Key::Command(c) if *c == 's' => { s.save_now(); return true; }
+                _ => {}
+            }
+        }
+        if !matches!(ev.key, Key::Escape) {
+            return false;
+        }
     }
 
     if s.show_keytips {
@@ -246,6 +267,20 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         _ => false,
     }
+}
+
+fn scene_note(s: &mut AppState) {
+    *s = AppState::with_samples();
+    // Built by hand rather than with `new_note`, so the scene saves nothing to disk.
+    let id = s.workbook.add_sheet("Trip Plan");
+    if let Some(sheet) = s.workbook.sheets.iter_mut().find(|x| x.id == id) {
+        sheet.cells.clear();
+        let mut n = note::Note::new();
+        n.markdown = "# Lisbon Trip\n\nA few notes before we go. The <span style=\"font-family:'Liberation Serif'; font-size:20pt; color:#3b82f6\">tram 28</span> is a **must**, and *pastéis de nata* are <u>mandatory</u>.\n\n## Packing\n\n- Comfortable shoes\n- Sunscreen\n  - SPF 50\n- ~~Umbrella~~\n\n1. Book the hotel\n2. Print tickets\n\n> Saudade: a longing for something loved.\n\n```\nflight TP 221 · 08:40\n```\n".into();
+        sheet.note = Some(n);
+    }
+    s.sync_editors_from_active();
+    s.note.edit.focused = false;
 }
 
 fn scene_lisbon(s: &mut AppState) {
@@ -568,6 +603,7 @@ fn main() {
         min_size: Some((760.0, 480.0)),
         scenes: &[
             ("lisbon", scene_lisbon),
+            ("note", scene_note),
             ("budget", scene_budget),
             ("formula", scene_formula),
             ("range", scene_range),
@@ -608,11 +644,12 @@ fn main() {
         ],
         setup: Some(|s, waker| {
             platform::watch_omarchy_theme(waker.clone());
+            *s.note.image_cache.borrow_mut() = Some(rune::ImageCache::new(waker.clone()));
             s.start_sync(waker);
         }),
         poll: Some(|s, _t, _tx| {
             let theme_changed = platform::take_omarchy_theme_changed();
-            s.poll_sync() | theme_changed
+            s.poll_sync() | theme_changed | s.note_poll()
         }),
         on_key: Some(handle_key),
         ..AppSpec::new("Omabinder", (1080.0, 700.0), AppState::default, ui::view)

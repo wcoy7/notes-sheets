@@ -389,6 +389,8 @@ pub struct AppState {
     pub ds_db_edit: TextEdit,
     pub ds_user_edit: TextEdit,
     pub ds_pass_edit: TextEdit,
+    /// The open note's editor.
+    pub note: crate::note_state::NoteSession,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -433,7 +435,7 @@ impl Default for AppState {
         let title = workbook.active().title.clone();
         let mut expanded_tabs = BTreeSet::new();
         expanded_tabs.insert("home".into());
-        Self {
+        let mut st = Self {
             workbook,
             sidebar_open: true,
             sidebar_open_narrow: false,
@@ -555,7 +557,10 @@ impl Default for AppState {
             ds_db_edit: TextEdit::new(""),
             ds_user_edit: TextEdit::new(""),
             ds_pass_edit: TextEdit::new(""),
-        }
+            note: crate::note_state::NoteSession::default(),
+        };
+        st.note_reload();
+        st
     }
 }
 
@@ -568,7 +573,7 @@ impl AppState {
         let title = workbook.active().title.clone();
         let mut expanded_tabs = BTreeSet::new();
         expanded_tabs.insert("home".into());
-        Self {
+        let mut st = Self {
             workbook,
             sidebar_open: true,
             sidebar_open_narrow: false,
@@ -690,7 +695,10 @@ impl AppState {
             ds_db_edit: TextEdit::new(""),
             ds_user_edit: TextEdit::new(""),
             ds_pass_edit: TextEdit::new(""),
-        }
+            note: crate::note_state::NoteSession::default(),
+        };
+        st.note_reload();
+        st
     }
 
     pub fn save_prefs(&self) {
@@ -3214,9 +3222,11 @@ impl AppState {
         self.formula_edit = TextEdit::new(raw);
         let title = self.workbook.active().title.clone();
         self.title_edit = TextEdit::new(title);
+        self.note_reload();
     }
 
     pub fn sync_title_to_model(&mut self) {
+        self.note_commit();
         let t = self.title_edit.text.trim().to_string();
         if !t.is_empty() && t != self.workbook.active().title {
             self.workbook.active_mut().title = t;

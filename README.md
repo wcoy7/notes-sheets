@@ -88,6 +88,23 @@ Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and
 
 ---
 
+## Updates
+
+Omabinder checks GitHub Releases silently on startup and notifies you if a newer version is available.
+
+- **Check manually:** Open **File → Options & Theme → Updates** and click **Check for Updates** (or press `Ctrl+K` and run **Check for Updates**).
+- **Install from inside the app (Linux):** When an update is found, click **Download & Install**. Omabinder downloads the matching release archive (`x86_64` or `aarch64`), verifies its `SHA256SUMS.txt` checksum, atomically replaces the running binary, and prompts you to restart.
+- **Update from the terminal:** You can also pull the plugin and re-run `bin/install` at any time:
+
+```sh
+git -C ~/.config/omarchy/plugins/io.github.wcoy7.omabinder pull
+~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/install
+```
+
+*(Your sheets, notes, and settings in `~/.local/share/omabinder` and `~/.config/omabinder` are always kept.)*
+
+---
+
 ## Uninstall
 
 Remove the desktop app and bar widget plugin:

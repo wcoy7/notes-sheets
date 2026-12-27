@@ -1,24 +1,52 @@
-# Notes Sheets
+# OmaNotes
 
-> *What if Apple Notes, Excel, and Crystal Reports went to couples therapy, got their life together, and moved to Lisbon?*
+**OmaNotes** is a notes-style spreadsheet and report writer for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune): a calm sidebar of sheets and folders, a fast grid with a real formula engine, live charts, a banded Report Writer, and connectors for SQLite, PostgreSQL, MySQL, SQL Server and REST/JSON/CSV, all in one binary.
 
-**Notes Sheets** is a native, GPU-rendered spreadsheet and reporting app written in Rust on [Rune](https://github.com/anomalyco/rune). It launches faster than you can explain why `=VLOOKUP` broke again, doesn't ask you to subscribe to a cloud suite just to add two numbers, and refuses to judge you for that `$3.05` McDonald's charge.
+It fits in with the rest of the desktop: it follows your Omarchy theme live, uses the desktop's file picker and clipboard, tiles cleanly in Hyprland, and keeps everything in your home directory.
 
-No Electron. No bloat. Just a calm sidebar, a crisp customizable ribbon, a fast grid with pro-grade data tools, a built-in banded Report Writer, and external database connectors—all in one native binary.
-
-The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
+OmaNotes grew out of [Notes Sheets](https://github.com/wcoy7/notes-sheets). The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
 
 ---
 
-## Why Does This Exist?
+## Install
 
-Because sometimes you don't need an enterprise financial modeling cockpit to plan a weekend trip, track your groceries, or find out—*to the exact cent*—how fast your savings are evaporating. And when you *do* want SQL queries, banded reports, Excel imports, or AutoFilters, they're right there without switching apps.
+You need Rust (1.99 or newer) and `make`:
 
-You want:
-- To open it and immediately start typing.
-- A sidebar that feels like Apple Notes (complete with **Folders**, **Smart Folders**, search, and **Cloud Sync**).
-- Formulas that actually work without turning your laptop fan into a jet engine.
-- Pro grid tools, charts, printing, and reports that don't look like they escaped from 1998.
+```sh
+omarchy pkg add rust make    # if you don't have them yet
+git clone https://github.com/ValleyInv/OmaNotes.git
+cd OmaNotes
+make install
+```
+
+`make install` builds a release binary and installs it **for your user only**, with no `sudo` and nothing written outside your home:
+
+| What | Where |
+| --- | --- |
+| Binary | `~/.local/bin/omanotes` |
+| Launcher entry | `~/.local/share/applications/omanotes.desktop` (open it with `Super + Space`) |
+| Icon | `~/.local/share/icons/hicolor/512x512/apps/omanotes.png` |
+| Sheets, folders, templates, sync state | `~/.local/share/omanotes/` |
+| Settings (UI prefs, data sources) | `~/.config/omanotes/` |
+
+`make uninstall` removes the binary, launcher entry and icon, and keeps your sheets and settings. `make test` runs the test suite. Set `PREFIX=` to install somewhere other than `~/.local`.
+
+**ODBC connector (optional).** It needs unixODBC, which Omarchy doesn't ship by default:
+
+```sh
+omarchy pkg add unixodbc
+make install FEATURES=odbc
+```
+
+**Coming from Notes Sheets?** On first launch OmaNotes copies your Notes Sheets sheets and settings into its own folders. Your originals are left untouched, and a sync folder you already use keeps working.
+
+## On Omarchy
+
+- **Theme.** The **Omarchy** skin (the default) paints the app from `~/.local/state/omarchy/current/theme/colors.toml`: background, foreground, accent, muted, red, and light or dark mode. It re-themes within a second or two of `omarchy theme set`, with no restart. Pick another skin from the palette button to opt out.
+- **Hyprland.** The window's app id is `omanotes`, so window rules can match `class:omanotes`. In a tiled, half-width window the sidebar hides itself and the status bar compacts; widen the window and the sidebar comes back.
+- **Files.** File and folder pickers go through the XDG desktop portal, the same dialog the rest of Omarchy uses. CSV and print exports land in your XDG Downloads folder.
+- **Clipboard.** Copy and paste use `wl-copy` / `wl-paste`, so cells paste into other apps and back.
+- **Sync.** Point it at a folder carried by Nextcloud, Syncthing, Dropbox or similar, and your sheets sync across machines with 3-way merging and keep-both on conflicts.
 
 ---
 
@@ -41,7 +69,7 @@ DevExpress-inspired workspace chrome that stays out of your way until you need i
 - **Customizable Ribbon & Quick Access Toolbar (QAT):** Switch between **Full Ribbon**, **Icons Only**, and **Hidden** modes. Customize which commands appear on the ribbon and QAT.
 - **Tabs:** **File** (opens full-pane **Backstage View**), **Home**, **Insert**, **Formulas**, **Data**, and **View**.
 - **Backstage View:** Recent Sheets (with **New Sheet** and **New Report** actions), Templates, Import & Export, Cloud Sync, and Options & Theme.
-- **5 Built-in Themes:** **Sage**, **Blue**, **Slate**, **Plum**, and **Dark**.
+- **Follows your Omarchy theme:** the **Omarchy** skin (the default) paints the app from your current Omarchy theme and switches live with it. Five built-in skins too: **Sage**, **Blue**, **Slate**, **Plum**, and **Dark**.
 - **KeyTips & Command Palette:** Keyboard-driven ribbon navigation and quick command search.
 - **Radial Menu:** Quick contextual access to common actions right from the canvas.
 - **Customizable Status Bar:** Live selection stats, Reports shortcut, Page Setup/Scaling indicator, view toggles, and zoom controls.
@@ -98,11 +126,11 @@ Charts pull directly from evaluated formula values—change a cell, watch the ch
 - **HTML & JSON (Reports):** Export printable HTML reports or save report definitions as `.json`.
 
 ### Folders, Smart Folders & Cloud Folder Sync
-Organize sheets like Apple Notes and keep them synced without proprietary lock-in:
+Organize sheets like notes and keep them synced without proprietary lock-in:
 - Click the **New Folder** icon in the sidebar header.
 - Toggle **Make into Smart Folder** to dynamically collect sheets matching a keyword, tag, or cell value.
 - Move sheets between folders from the **`•••`** menu. Deleting a folder safely leaves your sheets in **All Sheets**.
-- **Local-First Folder Sync:** 3-way FNV-1a sync with background worker that auto-detects **OneDrive**, **Dropbox**, **iCloud Drive**, and **Google Drive** from the sidebar Sync menu or Backstage.
+- **Local-First Folder Sync:** 3-way FNV-1a sync with a background worker that auto-detects **Nextcloud**, **Syncthing** (`~/Sync`), **Dropbox**, **pCloud**, **MEGA**, **OneDrive**, **Google Drive**, and **Proton Drive** folders from the sidebar Sync menu or Backstage.
 
 ### Keyboard Shortcuts
 | Shortcut | Action |
@@ -112,74 +140,32 @@ Organize sheets like Apple Notes and keep them synced without proprietary lock-i
 | `Enter` | Edit / commit active cell |
 | Type any character | Start typing right into the cell |
 | `Backspace` / `Delete` | Clear selected cells |
-| `⌘B` / `Ctrl+B` | Bold |
-| `⌘I` / `Ctrl+I` | Italic |
-| `⌘C` / `Ctrl+C` · `⌘V` / `Ctrl+V` | Copy / Paste *(shifts relative formula refs!)* |
-| `⌘Z` / `Ctrl+Z` | Undo |
-| `⌘⇧Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
-| `⌘N` / `Ctrl+N` | New Sheet |
+| `Ctrl+B` | Bold |
+| `Ctrl+I` | Italic |
+| `Ctrl+C` · `Ctrl+V` | Copy / Paste *(shifts relative formula refs!)* |
+| `Ctrl+Z` | Undo |
+| `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
+| `Ctrl+N` | New Sheet |
+| `Ctrl+K` | Search commands |
+| `Ctrl+M` | Radial quick menu |
 | `Esc` | Dismiss modal, popover, Backstage, Print Preview, or Report Writer |
 
 ---
 
-## Build & Run
-
-Requires Rust (`1.99+`).
+## Development
 
 ```sh
-cargo test
-cargo build --release
-./target/release/notes-sheets
+cargo build                     # debug build
+cargo test --locked
+cargo run --release
 ```
 
-All your sheets, reports, folders, charts, and customized templates auto-save to:
+### Headless snapshots
 
-- **Windows:** `%APPDATA%\NotesSheets\workbook.json`
-- **macOS:** `~/Library/Application Support/NotesSheets/workbook.json`
-- **Linux:** `$XDG_DATA_HOME/NotesSheets/workbook.json` (or `~/.local/share/NotesSheets/workbook.json`)
-
-On Windows, the release build runs without a console window, embeds `assets/AppIcon.ico` via `build.rs` + `assets/app.rc` (using the Windows SDK's `rc.exe`), exports CSVs to `%USERPROFILE%\Downloads`, and opens native Windows file/folder pickers.
-
-On macOS, window headers and the Report Writer toolbar automatically leave room for the native traffic-light window controls.
-
-### Linux & Omarchy
-
-Install for your user only — no `sudo`, nothing written outside your home directory:
+Debug builds can render PNG snapshots of built-in scenes without opening a window (release builds ignore `--snap`):
 
 ```sh
-scripts/install-linux.sh              # cargo build --release, then install
-scripts/install-linux.sh --no-build   # install an existing target/release build
-scripts/install-linux.sh --uninstall  # remove binary, launcher and icons (keeps your sheets)
-```
-
-| What | Where |
-| --- | --- |
-| Binary | `~/.local/bin/notes-sheets` |
-| Launcher entry | `~/.local/share/applications/notes-sheets.desktop` (shows in the Omarchy app launcher) |
-| Icon | `~/.local/share/icons/hicolor/<size>/apps/notes-sheets.png` |
-| Sheets | `~/.local/share/NotesSheets/workbook.json` |
-| Settings (UI prefs, data sources) | `~/.config/notes-sheets/` |
-
-The ODBC connector needs unixODBC (`libodbc`). If it isn't installed, the installer builds without that one connector, so no system packages are required. To enable it, run `omarchy pkg add unixodbc` and re-run the installer. You can also build it by hand with `cargo build --release --no-default-features`.
-
-All paths honour `XDG_DATA_HOME` / `XDG_CONFIG_HOME`. Prefs saved by older builds next to the workbook are picked up automatically.
-
-On Linux the app:
-
-- reports the Wayland `app_id` **`notes-sheets`**, so Hyprland window rules (`class:notes-sheets`) and the launcher entry match the window;
-- opens file and folder pickers through the **XDG desktop portal** (the same dialog the rest of Omarchy uses);
-- copies and pastes with **`wl-copy` / `wl-paste`** (falls back to `xclip` / `xsel` on X11);
-- saves CSV / print exports to your XDG **Downloads** folder (`xdg-user-dir DOWNLOAD`);
-- detects Nextcloud, Syncthing (`~/Sync`), Dropbox, pCloud, MEGA, OneDrive, Google Drive and Proton Drive folders for sheet sync.
-
-**Omarchy theme skin.** On an Omarchy desktop a new **Omarchy** skin appears in the theme menu and is the default on first run. It paints the app from the live palette in `~/.local/state/omarchy/current/theme/colors.toml` (background, foreground, accent, muted, red, light/dark mode) and re-themes itself within a second or two of `omarchy theme set …` — no restart. Pick any of the built-in skins to opt out.
-
-## Headless Mode (For Robots & Perfectionists)
-
-Because Rune runs completely headless, you can render pixel-perfect PNG snapshots without even opening a window:
-
-```sh
-./target/debug/notes-sheets --snap lisbon.png --scene lisbon --size 1080x700 --scale 2 --settle
+./target/debug/omanotes --snap lisbon.png --scene lisbon --size 1080x700 --scale 2 --settle
 ```
 
 Available scenes:
@@ -193,10 +179,12 @@ Available scenes:
 
 ## Credits
 
-The concept for Notes Sheets comes from **Taylor at Laravel** and [Laravel Tables](https://tables.laravel.com). Thank you, Taylor, for the idea and the inspiration.
+The concept comes from **Taylor at Laravel** and [Laravel Tables](https://tables.laravel.com). Thank you, Taylor, for the idea and the inspiration.
+
+OmaNotes started as [Notes Sheets](https://github.com/wcoy7/notes-sheets), and is built for [Omarchy](https://omarchy.org). It is a community app, not an official part of Omarchy.
 
 ---
 
 ## License
 
-Built with Rust, Rune, caffeine, and strong opinions about hairline grid borders.
+[MIT](LICENSE). Built with Rust, Rune, caffeine, and strong opinions about hairline grid borders.

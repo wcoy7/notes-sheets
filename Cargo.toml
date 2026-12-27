@@ -1,15 +1,18 @@
 [package]
-name = "notes-sheets"
+name = "omanotes"
 version = "0.1.0"
 edition = "2024"
-description = "An Apple Notes–inspired native spreadsheet app built with Rune."
+description = "A notes-style native spreadsheet and report writer for Omarchy, built with Rune."
+license = "MIT"
+repository = "https://github.com/ValleyInv/OmaNotes"
 
 [dependencies]
 calamine = "0.40.0"
 mysql = { version = "28.0.4", default-features = false, features = ["minimal-rust", "native-tls"] }
 odbc-api = { version = "30.1.0", optional = true }
 postgres = "0.19.15"
-rune = { git = "https://github.com/anomalyco/rune", rev = "9dea0fb32014f93b4d45786fd4b1b00dd6d608e1" }
+# native-file-dialog: file and folder pickers through the XDG desktop portal.
+rune = { git = "https://github.com/anomalyco/rune", rev = "9dea0fb32014f93b4d45786fd4b1b00dd6d608e1", features = ["native-file-dialog"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -21,13 +24,9 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls", 
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [features]
-default = ["odbc"]
-# ODBC connector (links libodbc / unixODBC). Disable with --no-default-features to build without it.
+default = []
+# ODBC connector. Links libodbc: `omarchy pkg add unixodbc`, then build with `--features odbc`.
 odbc = ["dep:odbc-api"]
-
-# Linux: native file/folder pickers through the XDG desktop portal (Rune's FileChooser client).
-[target.'cfg(target_os = "linux")'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "9dea0fb32014f93b4d45786fd4b1b00dd6d608e1", features = ["native-file-dialog"] }
 
 [profile.dev]
 opt-level = 1

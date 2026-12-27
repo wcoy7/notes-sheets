@@ -137,17 +137,9 @@ impl Default for UiPrefs {
 }
 
 impl UiPrefs {
-    /// On Linux UI settings live with the other settings in `$XDG_CONFIG_HOME/notes-sheets/`;
-    /// elsewhere they sit next to the workbook.
+    /// UI settings live with the other settings in `$XDG_CONFIG_HOME/omanotes/`.
     pub fn storage_path() -> Option<PathBuf> {
-        #[cfg(target_os = "linux")]
-        {
-            Some(crate::platform::config_home()?.join("notes-sheets").join("prefs.json"))
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            Self::legacy_storage_path()
-        }
+        Some(crate::platform::app_config_dir()?.join("prefs.json"))
     }
 
     fn legacy_storage_path() -> Option<PathBuf> {
@@ -159,7 +151,7 @@ impl UiPrefs {
             return Self::default();
         };
         if !path.exists() {
-            // Pick up prefs saved by older builds next to the workbook.
+            // Pick up prefs saved by older Notes Sheets builds next to the workbook.
             if let Some(legacy) = Self::legacy_storage_path().filter(|p| p.exists()) {
                 path = legacy;
             }
@@ -2117,12 +2109,12 @@ impl AppState {
         let (title, filter, mac) = match self.ds_kind {
             DataSourceKind::Sqlite => (
                 "Select SQLite Database",
-                "SQLite (*.db;*.sqlite;*.sqlite3)\0*.db;*.sqlite;*.sqlite3\0All Files (*.*)\0*.*\0\0",
+                "SQLite databases",
                 &["db", "sqlite", "sqlite3"][..],
             ),
             _ => (
                 "Select JSON or CSV File",
-                "Data Files (*.json;*.csv)\0*.json;*.csv\0All Files (*.*)\0*.*\0\0",
+                "Data files",
                 &["json", "csv"][..],
             ),
         };
@@ -2284,7 +2276,7 @@ impl AppState {
     pub fn import_crystal_rpt_dialog(&mut self) {
         let Some(path) = Self::pick_file_dialog(
             "Import Crystal Reports (.rpt) — Best-Effort",
-            "Crystal Reports (*.rpt)\0*.rpt\0All Files (*.*)\0*.*\0\0",
+            "Crystal Reports",
             &["rpt"],
         ) else {
             return;
@@ -2774,58 +2766,10 @@ impl AppState {
 
     pub fn import_csv_dialog(&mut self) {
         self.popover = PopoverKind::None;
-        let output = {
-            #[cfg(target_os = "windows")]
-            {
-                use std::os::windows::process::CommandExt;
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                std::process::Command::new("powershell.exe")
-                    .args([
-                        "-NoProfile",
-                        "-Sta",
-                        "-Command",
-                        concat!(
-                            "Add-Type -AssemblyName System.Windows.Forms; ",
-                            "$d = New-Object System.Windows.Forms.OpenFileDialog; ",
-                            "$d.Title = 'Import CSV File'; ",
-                            "$d.Filter = 'CSV Files (*.csv)|*.csv|Text Files (*.txt;*.tsv)|*.txt;*.tsv|All Files (*.*)|*.*'; ",
-                            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
-                            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
-                            "Write-Output $d.FileName }"
-                        ),
-                    ])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .output()
-            }
-            #[cfg(target_os = "macos")]
-            {
-                std::process::Command::new("osascript")
-                    .args([
-                        "-e",
-                        r#"POSIX path of (choose file with prompt "Import CSV File")"#,
-                    ])
-                    .output()
-            }
-            #[cfg(target_os = "linux")]
-            {
-                match crate::platform::pick_file(
-                    "Import CSV File",
-                    "CSV Files (*.csv)|*.csv|Text Files (*.txt;*.tsv)|*.txt;*.tsv|All Files (*.*)|*.*",
-                ) {
-                    Ok(picked) => Ok(picked),
-                    Err(e) => Err(std::io::Error::other(e)),
-                }
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-            {
-                Err::<Option<PathBuf>, _>(std::io::Error::new(
-                    std::io::ErrorKind::Unsupported,
-                    "File dialog not implemented on this OS",
-                ))
-            }
-        };
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        let path_str = match output {
+        let path_str = match crate::platform::pick_file(
+            "Import CSV File",
+            &[("CSV files", &["csv"][..]), ("Text files", &["txt", "tsv"][..])],
+        ) {
             Ok(Some(p)) => p.to_string_lossy().into_owned(),
             Ok(None) => return,
             Err(e) => {
@@ -2833,17 +2777,6 @@ impl AppState {
                 return;
             }
         };
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        let Ok(out) = output else {
-            self.status_toast = Some("Could not open file picker".into());
-            return;
-        };
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        if !out.status.success() {
-            return;
-        }
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if path_str.is_empty() {
             return;
         }
@@ -4007,72 +3940,9 @@ impl AppState {
         self.persist();
     }
 
-    fn pick_file_dialog(title: &str, win_filter: &str, mac_types: &[&str]) -> Option<PathBuf> {
-        #[cfg(target_os = "linux")]
-        {
-            let _ = mac_types;
-            crate::platform::pick_file(title, win_filter).ok().flatten()
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-        let output = {
-            #[cfg(target_os = "windows")]
-            {
-                use std::os::windows::process::CommandExt;
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                let script = format!(
-                    "Add-Type -AssemblyName System.Windows.Forms; \
-                     $d = New-Object System.Windows.Forms.OpenFileDialog; \
-                     $d.Title = '{}'; \
-                     $d.Filter = '{}'; \
-                     if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
-                     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
-                     Write-Output $d.FileName }}",
-                    title.replace('\'', "''"),
-                    win_filter.replace('\'', "''"),
-                );
-                std::process::Command::new("powershell.exe")
-                    .args(["-NoProfile", "-Sta", "-Command", &script])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .output()
-            }
-            #[cfg(target_os = "macos")]
-            {
-                let _ = win_filter;
-                let prompt = title.replace('"', "\\\"");
-                let script = if mac_types.is_empty() {
-                    format!(r#"POSIX path of (choose file with prompt "{prompt}")"#)
-                } else {
-                    let list = mac_types
-                        .iter()
-                        .map(|t| format!("\"{t}\""))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!(r#"POSIX path of (choose file of type {{{list}}} with prompt "{prompt}")"#)
-                };
-                std::process::Command::new("osascript")
-                    .args(["-e", &script])
-                    .output()
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-            {
-                let _ = (title, win_filter, mac_types);
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::Unsupported,
-                    "File dialog not implemented on this OS",
-                ))
-            }
-        };
-        let out = output.ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let path_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if path_str.is_empty() {
-            return None;
-        }
-        Some(PathBuf::from(path_str))
-        }
+    /// Portal Open dialog offering one file type (the portal always adds "All files").
+    fn pick_file_dialog(title: &str, label: &str, exts: &[&str]) -> Option<PathBuf> {
+        crate::platform::pick_file(title, &[(label, exts)]).ok().flatten()
     }
 
     fn insert_imported_sheets(&mut self, mut sheets: Vec<Sheet>, source_name: &str) {
@@ -4108,7 +3978,7 @@ impl AppState {
         self.popover = PopoverKind::None;
         let Some(path) = Self::pick_file_dialog(
             "Import Excel Workbook",
-            "Excel Files (*.xlsx;*.xls;*.xlsm;*.xlsb;*.ods)|*.xlsx;*.xls;*.xlsm;*.xlsb;*.ods|All Files (*.*)|*.*",
+            "Spreadsheets",
             &["xlsx", "xls", "xlsm", "xlsb", "ods"],
         ) else {
             return;
@@ -4131,8 +4001,8 @@ impl AppState {
         self.popover = PopoverKind::None;
         let Some(path) = Self::pick_file_dialog(
             "Import Apple Numbers File",
-            "Apple Numbers Files (*.numbers)|*.numbers|All Files (*.*)|*.*",
-            &["com.apple.iwork.numbers.numbers", "com.apple.iwork.numbers.sffnumbers", "numbers"],
+            "Apple Numbers files",
+            &["numbers"],
         ) else {
             return;
         };
@@ -4154,8 +4024,8 @@ impl AppState {
         self.popover = PopoverKind::None;
         let Some(path) = Self::pick_file_dialog(
             "Import QFX / OFX Bank Statement",
-            "QFX / OFX Files (*.qfx;*.ofx)|*.qfx;*.ofx|All Files (*.*)|*.*",
-            &[],
+            "QFX / OFX statements",
+            &["qfx", "ofx"],
         ) else {
             return;
         };
@@ -4335,100 +4205,17 @@ impl AppState {
     }
 }
 
-/// The user's Downloads folder (XDG user-dirs aware on Linux).
+/// The user's Downloads folder (XDG user-dirs aware).
 fn downloads_dir() -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    {
-        crate::platform::downloads_dir()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let home = if cfg!(target_os = "windows") {
-            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
-        } else {
-            std::env::var_os("HOME")
-        }?;
-        Some(PathBuf::from(home).join("Downloads"))
-    }
+    crate::platform::downloads_dir()
 }
 
 fn write_os_clipboard(text: &str) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        use std::io::Write;
-        use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let Ok(mut child) = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "[Console]::InputEncoding=[System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            return false;
-        };
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(text.as_bytes());
-        }
-        child.wait().map(|st| st.success()).unwrap_or(false)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() else {
-            return false;
-        };
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(text.as_bytes());
-        }
-        child.wait().map(|st| st.success()).unwrap_or(false)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        crate::platform::clipboard_write(text)
-    }
+    crate::platform::clipboard_write(text)
 }
 
 fn read_os_clipboard() -> Option<String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let out = std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let s = String::from_utf8_lossy(&out.stdout).to_string();
-        (!s.is_empty()).then_some(s)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let out = std::process::Command::new("pbpaste").output().ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let s = String::from_utf8_lossy(&out.stdout).to_string();
-        (!s.is_empty()).then_some(s)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        crate::platform::clipboard_read()
-    }
+    crate::platform::clipboard_read()
 }
 
 #[cfg(test)]

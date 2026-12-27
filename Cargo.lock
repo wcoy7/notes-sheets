@@ -1323,26 +1323,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "notes-sheets"
-version = "0.1.0"
-dependencies = [
- "calamine",
- "mysql",
- "odbc-api",
- "postgres",
- "rune",
- "rusqlite",
- "serde",
- "serde_json",
- "snap",
- "tiberius",
- "tokio",
- "tokio-util",
- "ureq",
- "zip",
-]
-
-[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1632,6 +1612,26 @@ name = "odbc-sys"
 version = "0.31.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19e3a0f2c6531470f498c7cc5054f6b2a5922b5e82a5151065a257c1eb5ee1cd"
+
+[[package]]
+name = "omanotes"
+version = "0.1.0"
+dependencies = [
+ "calamine",
+ "mysql",
+ "odbc-api",
+ "postgres",
+ "rune",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "snap",
+ "tiberius",
+ "tokio",
+ "tokio-util",
+ "ureq",
+ "zip",
+]
 
 [[package]]
 name = "once_cell"

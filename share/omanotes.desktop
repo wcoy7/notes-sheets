@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=OmaNotes
+GenericName=Spreadsheet
+Comment=Notes-style spreadsheet and report writer for Omarchy
+Exec=omanotes
+TryExec=omanotes
+Icon=omanotes
+Terminal=false
+Categories=Office;Spreadsheet;
+Keywords=sheets;budget;excel;numbers;csv;reports;
+StartupNotify=true
+StartupWMClass=omanotes

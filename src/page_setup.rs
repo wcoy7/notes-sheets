@@ -406,7 +406,7 @@ pub fn export_sheet_print_html(
 <style>
 @page {{ size: {paper} {orient}; margin: {margin}; }}
 * {{ box-sizing: border-box; }}
-body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2320; background: #fff; }}
+body {{ margin: 0; font-family: system-ui, sans-serif; color: #1f2320; background: #fff; }}
 .toolbar {{ padding: 10px 16px; background: #236b42; color: #fff; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }}
 .toolbar button {{ background: #fff; color: #236b42; border: none; border-radius: 5px; padding: 6px 12px; font-weight: 600; cursor: pointer; }}
 .sheet-page {{ width: {pw:.1}pt; min-height: {ph:.1}pt; padding: {my:.1}pt {mx:.1}pt; margin: 16px auto; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.08); page-break-after: always; break-after: page; overflow: hidden; }}

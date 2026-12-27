@@ -106,16 +106,7 @@ impl DataSourceConfig {
     }
 
     fn storage_path() -> Option<PathBuf> {
-        let base = if cfg!(target_os = "windows") {
-            std::env::var_os("APPDATA")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(PathBuf::from)
-        } else if cfg!(target_os = "linux") {
-            crate::platform::config_home()
-        } else {
-            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))
-        }?;
-        Some(base.join("notes-sheets").join("data_sources.json"))
+        Some(crate::platform::app_config_dir()?.join("data_sources.json"))
     }
 
     pub fn load_all() -> Vec<DataSourceConfig> {
@@ -730,7 +721,7 @@ fn mssql_run_query(cfg: &DataSourceConfig, password: &str, sql: &str, max_rows: 
     }
 }
 
-// ── 5) Windows ODBC (Oracle, Access, DB2, Snowflake, SAP, etc.) ──────────────
+// ── 5) ODBC via unixODBC (Oracle, DB2, Snowflake, SAP, etc.) ──────────────
 
 #[cfg_attr(not(feature = "odbc"), allow(dead_code))]
 fn odbc_conn_string(cfg: &DataSourceConfig, password: &str) -> String {

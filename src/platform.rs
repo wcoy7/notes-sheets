@@ -1,19 +1,17 @@
-//! Linux / Omarchy platform glue.
+//! Omarchy / Linux desktop glue.
 //!
 //! Everything here follows the XDG base-directory and user-dirs specs so the
-//! app installs and keeps its settings entirely inside the user's home:
+//! app keeps its settings and data entirely inside the user's home:
 //!
-//! * settings  → `$XDG_CONFIG_HOME/notes-sheets` (default `~/.config/notes-sheets`)
-//! * data      → `$XDG_DATA_HOME/NotesSheets`    (default `~/.local/share/NotesSheets`)
-//! * downloads → `xdg-user-dir DOWNLOAD`         (default `~/Downloads`)
+//! * settings  → `$XDG_CONFIG_HOME/omanotes` (default `~/.config/omanotes`)
+//! * data      → `$XDG_DATA_HOME/omanotes`   (default `~/.local/share/omanotes`)
+//! * downloads → `xdg-user-dir DOWNLOAD`     (default `~/Downloads`)
 //!
 //! File and folder pickers go through the XDG desktop portal (Rune's
 //! `native-file-dialog` feature), clipboard through `wl-copy` / `wl-paste`
 //! (with `xclip` / `xsel` fallbacks on X11), and the "Omarchy" theme skin
 //! reads the live palette Omarchy writes to
 //! `$XDG_STATE_HOME/omarchy/current/theme/colors.toml`.
-
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +37,45 @@ pub fn data_home() -> Option<PathBuf> {
 
 pub fn state_home() -> Option<PathBuf> {
     xdg_dir("XDG_STATE_HOME", ".local/state")
+}
+
+/// Where settings live: `$XDG_CONFIG_HOME/omanotes`.
+pub fn app_config_dir() -> Option<PathBuf> {
+    Some(config_home()?.join("omanotes"))
+}
+
+/// Where the workbook and sync state live: `$XDG_DATA_HOME/omanotes`.
+pub fn app_data_dir() -> Option<PathBuf> {
+    Some(data_home()?.join("omanotes"))
+}
+
+/// First run after the rename from Notes Sheets: copy (never move) its settings
+/// and data into the OmaNotes folders, so nothing is lost and Notes Sheets keeps
+/// working if it is still installed. Does nothing once the new folders exist.
+pub fn migrate_from_notes_sheets() {
+    let pairs = [
+        (config_home().map(|d| d.join("notes-sheets")), app_config_dir()),
+        (data_home().map(|d| d.join("NotesSheets")), app_data_dir()),
+    ];
+    for (old, new) in pairs {
+        let (Some(old), Some(new)) = (old, new) else { continue };
+        if new.exists() || !old.is_dir() {
+            continue;
+        }
+        let _ = copy_dir_files(&old, &new);
+    }
+}
+
+/// Copies the regular files directly inside `from` into a new directory `to`.
+fn copy_dir_files(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            std::fs::copy(&path, to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
 }
 
 /// The user's Downloads folder per `~/.config/user-dirs.dirs`, falling back to `~/Downloads`.
@@ -77,26 +114,6 @@ fn parse_user_dirs(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
 // File dialogs (XDG desktop portal)
 // ---------------------------------------------------------------------------
 
-/// Turns a Windows-style filter (`"CSV Files (*.csv)|*.csv|All Files (*.*)|*.*"`)
-/// into portal filters. `*.*` / `*` entries are dropped: the portal always offers all files.
-fn portal_filters(win_filter: &str) -> Vec<(String, Vec<String>)> {
-    let parts: Vec<&str> = win_filter.split('|').collect();
-    let mut out = Vec::new();
-    for pair in parts.chunks(2) {
-        let [name, patterns] = pair else { continue };
-        let exts: Vec<String> = patterns
-            .split(';')
-            .filter_map(|p| p.trim().strip_prefix("*."))
-            .filter(|e| !e.is_empty() && *e != "*")
-            .map(str::to_string)
-            .collect();
-        if !exts.is_empty() {
-            out.push((name.trim().to_string(), exts));
-        }
-    }
-    out
-}
-
 fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     use std::sync::Arc;
     use std::task::{Context, Poll, Wake, Waker};
@@ -122,19 +139,21 @@ fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     }
 }
 
-#[cfg(target_os = "linux")]
-/// Shows the portal's Open dialog and waits for the answer.
-pub fn pick_file(title: &str, win_filter: &str) -> Result<Option<PathBuf>, String> {
+/// Shows the portal's Open dialog and waits for the answer. `filters` are
+/// `(label, extensions)` pairs; the portal always offers "All files" too.
+pub fn pick_file(title: &str, filters: &[(&str, &[&str])]) -> Result<Option<PathBuf>, String> {
     let options = rune::FileDialogOptions {
         title: title.to_string(),
         directory: home_dir(),
-        filters: portal_filters(win_filter),
+        filters: filters
+            .iter()
+            .map(|(label, exts)| (label.to_string(), exts.iter().map(|e| e.to_string()).collect()))
+            .collect(),
         ..Default::default()
     };
     block_on(rune::FileDialogs::native().open(options)).map_err(|e| e.to_string())
 }
 
-#[cfg(target_os = "linux")]
 /// Shows the portal's folder chooser and waits for the answer.
 pub fn pick_folder(title: &str) -> Result<Option<PathBuf>, String> {
     let options = rune::FileDialogOptions {
@@ -391,15 +410,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_windows_filters_for_portal() {
-        let f = portal_filters("CSV Files (*.csv)|*.csv|Text Files (*.txt;*.tsv)|*.txt;*.tsv|All Files (*.*)|*.*");
-        assert_eq!(
-            f,
-            vec![
-                ("CSV Files (*.csv)".to_string(), vec!["csv".to_string()]),
-                ("Text Files (*.txt;*.tsv)".to_string(), vec!["txt".to_string(), "tsv".to_string()]),
-            ]
-        );
+    fn migrates_notes_sheets_files_once() {
+        let root = std::env::temp_dir().join(format!("omanotes-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let old = root.join("old");
+        let new = root.join("new");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("prefs.json"), "{}").unwrap();
+        copy_dir_files(&old, &new).unwrap();
+        assert_eq!(std::fs::read_to_string(new.join("prefs.json")).unwrap(), "{}");
+        assert!(old.join("prefs.json").exists(), "original must be kept");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

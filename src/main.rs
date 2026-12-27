@@ -1,4 +1,3 @@
-#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 mod datasource;
@@ -323,9 +322,9 @@ fn scene_range(s: &mut AppState) {
 fn scene_sync_menu(s: &mut AppState) {
     *s = AppState::with_samples();
     s.sync_drives = vec![
-        ("OneDrive".into(), std::path::PathBuf::from(r"C:\Users\demo\OneDrive")),
-        ("Dropbox".into(), std::path::PathBuf::from(r"C:\Users\demo\Dropbox")),
-        ("iCloud Drive".into(), std::path::PathBuf::from(r"C:\Users\demo\iCloudDrive")),
+        ("Dropbox".into(), std::path::PathBuf::from("/home/demo/Dropbox")),
+        ("Nextcloud".into(), std::path::PathBuf::from("/home/demo/Nextcloud")),
+        ("Syncthing".into(), std::path::PathBuf::from("/home/demo/Sync")),
     ];
     s.popover = PopoverKind::SyncMenu;
 }
@@ -560,12 +559,10 @@ fn scene_data_sources(s: &mut AppState) {
 }
 
 fn main() {
-    #[cfg(target_os = "windows")]
-    rune::set_app_icon_resource(1);
-    // Wayland app_id / X11 WM_CLASS: matches packaging/linux/notes-sheets.desktop so Hyprland
-    // and the Omarchy launcher pair the window with its launcher entry and icon.
-    #[cfg(target_os = "linux")]
-    rune::set_app_id("notes-sheets");
+    // Wayland app_id: matches share/omanotes.desktop so Hyprland and the Omarchy
+    // launcher pair the window with its launcher entry and icon.
+    rune::set_app_id("omanotes");
+    platform::migrate_from_notes_sheets();
     rune::prewarm_gpu();
     rune::run(AppSpec::<AppState> {
         min_size: Some((760.0, 480.0)),
@@ -618,6 +615,6 @@ fn main() {
             s.poll_sync() | theme_changed
         }),
         on_key: Some(handle_key),
-        ..AppSpec::new("Notes Sheets", (1080.0, 700.0), AppState::default, ui::view)
+        ..AppSpec::new("OmaNotes", (1080.0, 700.0), AppState::default, ui::view)
     });
 }

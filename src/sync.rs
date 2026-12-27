@@ -1,4 +1,4 @@
-//! Keeps sheets in step with a local folder carried by OneDrive, Dropbox, iCloud Drive,
+//! Keeps sheets in step with a local folder carried by Dropbox, Nextcloud, Syncthing,
 //! Google Drive, or any folder you choose. Each sheet is stored as `<id>.nsheet.json`.
 //!
 //! Modeled on `taylorotwell/tables`'s local-first 3-way hash sync:
@@ -17,7 +17,10 @@ use std::time::{Duration, SystemTime};
 const EXT: &str = "nsheet.json";
 const TICK: Duration = Duration::from_secs(2);
 const SETTLE: Duration = Duration::from_millis(700);
-const SUBFOLDER: &str = "Notes Sheets";
+const SUBFOLDER: &str = "OmaNotes";
+/// Folder name used by Notes Sheets, which OmaNotes grew out of. A cloud root that
+/// already has one keeps using it, so both apps can share the same sheets.
+const LEGACY_SUBFOLDER: &str = "Notes Sheets";
 
 /// Map of `sheet_id -> FNV-1a content hash` when local state and the sync folder last agreed.
 pub type Synced = BTreeMap<u64, u64>;
@@ -241,15 +244,6 @@ impl Syncer {
     fn read(&mut self, dir: &Path) {
         let mut files = BTreeMap::new();
         for (fname, stamp) in &self.seen {
-            // macOS iCloud Drive placeholder for an undownloaded file: `.<id>.nsheet.json.icloud`
-            if let Some(rest) = fname.strip_prefix('.') {
-                if let Some(id_str) = rest.split('.').next() {
-                    if let Ok(id) = id_str.parse::<u64>() {
-                        files.insert(id, (*stamp, None));
-                    }
-                }
-                continue;
-            }
             let Some(id) = stem(fname).and_then(|s| s.parse::<u64>().ok()) else {
                 continue;
             };
@@ -361,10 +355,7 @@ fn scan(dir: &Path) -> io::Result<BTreeMap<String, Stamp>> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        let is_sheet = match name.strip_prefix('.') {
-            Some(rest) => rest.ends_with(&format!(".{EXT}.icloud")),
-            None => name.ends_with(&format!(".{EXT}")),
-        };
+        let is_sheet = !name.starts_with('.') && name.ends_with(&format!(".{EXT}"));
         if is_sheet {
             if let Ok(st) = stamp(&entry.path()) {
                 found.insert(name, st);
@@ -376,7 +367,7 @@ fn scan(dir: &Path) -> io::Result<BTreeMap<String, Stamp>> {
 
 /// Atomic temp-file write + rename so cloud sync daemons never observe half-written files.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let part = path.with_file_name(format!(".notes-sheets-{}.tmp", std::process::id()));
+    let part = path.with_file_name(format!(".omanotes-{}.tmp", std::process::id()));
     std::fs::write(&part, bytes)
         .and_then(|()| std::fs::rename(&part, path))
         .inspect_err(|_| {
@@ -408,7 +399,8 @@ fn explain(e: &io::Error) -> &'static str {
     }
 }
 
-/// Resolves the target directory inside a chosen cloud root (`<dir>/Notes Sheets`).
+/// Resolves the target directory inside a chosen cloud root (`<dir>/OmaNotes`, or an
+/// existing `<dir>/Notes Sheets`).
 pub fn settle_on(dir: &Path) -> io::Result<PathBuf> {
     let my_drive = dir.join("My Drive");
     let base = if my_drive.is_dir() && is_google_drive_root(dir) {
@@ -416,9 +408,16 @@ pub fn settle_on(dir: &Path) -> io::Result<PathBuf> {
     } else {
         dir.to_path_buf()
     };
-    let already = base.file_name().is_some_and(|n| n == SUBFOLDER)
+    let already = base.file_name().is_some_and(|n| n == SUBFOLDER || n == LEGACY_SUBFOLDER)
         || scan(&base).map(|m| !m.is_empty()).unwrap_or(false);
-    let target = if already { base } else { base.join(SUBFOLDER) };
+    let legacy = base.join(LEGACY_SUBFOLDER);
+    let target = if already {
+        base
+    } else if legacy.is_dir() {
+        legacy
+    } else {
+        base.join(SUBFOLDER)
+    };
     std::fs::create_dir_all(&target)?;
     Ok(target)
 }
@@ -428,7 +427,7 @@ fn is_google_drive_root(dir: &Path) -> bool {
     s.contains("google") && s.contains("drive")
 }
 
-/// Auto-detects synced cloud folders on Windows, macOS, and Linux.
+/// Auto-detects synced cloud folders in the home directory.
 pub fn drives() -> Vec<(String, PathBuf)> {
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     let mut push_unique = |label: String, path: PathBuf| {
@@ -442,98 +441,16 @@ pub fn drives() -> Vec<(String, PathBuf)> {
         found.push((label, path));
     };
 
-    #[cfg(target_os = "windows")]
-    {
-        // OneDrive
-        for (var, default_label) in [
-            ("OneDriveConsumer", "OneDrive"),
-            ("OneDriveCommercial", "OneDrive (Work)"),
-            ("OneDrive", "OneDrive"),
-        ] {
-            if let Some(v) = std::env::var_os(var) {
-                let p = PathBuf::from(v);
-                let label = p
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .filter(|n| n.to_lowercase().starts_with("onedrive"))
-                    .unwrap_or_else(|| default_label.to_string());
-                push_unique(label, p);
-            }
-        }
-        if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-            push_unique("OneDrive".into(), profile.join("OneDrive"));
-            // iCloud Drive for Windows
-            push_unique("iCloud Drive".into(), profile.join("iCloudDrive"));
-            push_unique("iCloud Drive".into(), profile.join("iCloud Drive"));
-            // Google Drive for Desktop
-            push_unique("Google Drive".into(), profile.join("Google Drive").join("My Drive"));
-            push_unique("Google Drive".into(), profile.join("Google Drive"));
-        }
-        // Dropbox via info.json (supports custom locations + personal & business accounts)
-        for env_var in ["LOCALAPPDATA", "APPDATA"] {
-            if let Some(base) = std::env::var_os(env_var).map(PathBuf::from) {
-                let info = base.join("Dropbox").join("info.json");
-                if let Ok(text) = std::fs::read_to_string(info) {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
-                        if let Some(p) = val.pointer("/personal/path").and_then(|v| v.as_str()) {
-                            push_unique("Dropbox".into(), PathBuf::from(p));
-                        }
-                        if let Some(p) = val.pointer("/business/path").and_then(|v| v.as_str()) {
-                            push_unique("Dropbox (Business)".into(), PathBuf::from(p));
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-            push_unique("Dropbox".into(), profile.join("Dropbox"));
-        }
-        let gdrive = PathBuf::from(r"G:\My Drive");
-        if gdrive.is_dir() {
-            push_unique("Google Drive".into(), gdrive);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            push_unique(
-                "iCloud Drive".into(),
-                home.join("Library/Mobile Documents/com~apple~CloudDocs"),
-            );
-            let cloud = home.join("Library/CloudStorage");
-            if let Ok(entries) = std::fs::read_dir(cloud) {
-                let mut paths: Vec<(String, PathBuf)> = entries
-                    .flatten()
-                    .filter_map(|e| Some((e.file_name().into_string().ok()?, e.path())))
-                    .filter(|(n, p)| !n.starts_with('.') && p.is_dir())
-                    .collect();
-                paths.sort();
-                for (name, p) in paths {
-                    let friendly = match name.split('-').next().unwrap_or(&name) {
-                        "GoogleDrive" => "Google Drive".to_string(),
-                        other => other.to_string(),
-                    };
-                    push_unique(friendly, p);
-                }
-            }
-            push_unique("Dropbox".into(), home.join("Dropbox"));
-        }
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            push_unique("Dropbox".into(), home.join("Dropbox"));
-            push_unique("Nextcloud".into(), home.join("Nextcloud"));
-            push_unique("Syncthing".into(), home.join("Sync"));
-            push_unique("pCloud".into(), home.join("pCloudDrive"));
-            push_unique("MEGA".into(), home.join("MEGA"));
-            push_unique("OneDrive".into(), home.join("OneDrive"));
-            push_unique("Google Drive".into(), home.join("Google Drive"));
-            push_unique("Google Drive".into(), home.join("GoogleDrive"));
-            push_unique("Proton Drive".into(), home.join("Proton Drive"));
-        }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        push_unique("Dropbox".into(), home.join("Dropbox"));
+        push_unique("Nextcloud".into(), home.join("Nextcloud"));
+        push_unique("Syncthing".into(), home.join("Sync"));
+        push_unique("pCloud".into(), home.join("pCloudDrive"));
+        push_unique("MEGA".into(), home.join("MEGA"));
+        push_unique("OneDrive".into(), home.join("OneDrive"));
+        push_unique("Google Drive".into(), home.join("Google Drive"));
+        push_unique("Google Drive".into(), home.join("GoogleDrive"));
+        push_unique("Proton Drive".into(), home.join("Proton Drive"));
     }
 
     found
@@ -546,9 +463,6 @@ pub fn place_label(dir: &Path) -> String {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
     let lower_joined = parts.join("/").to_lowercase();
-    if lower_joined.contains("com~apple~clouddocs") || lower_joined.contains("iclouddrive") || lower_joined.contains("icloud drive") {
-        return "iCloud Drive".into();
-    }
     if lower_joined.contains("onedrive") {
         return "OneDrive".into();
     }
@@ -565,7 +479,7 @@ pub fn place_label(dir: &Path) -> String {
         return "Google Drive".into();
     }
     match parts.as_slice() {
-        [.., parent, last] if last == SUBFOLDER && parent != "/" && !parent.ends_with(':') => {
+        [.., parent, last] if (last == SUBFOLDER || last == LEGACY_SUBFOLDER) && parent != "/" => {
             parent.clone()
         }
         [.., last] => last.clone(),
@@ -648,72 +562,11 @@ pub fn start(initial: Option<Snapshot>, waker: rune::Waker) -> SyncHandle {
 }
 
 pub fn pick_folder_dialog() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let out = std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-Sta",
-                "-Command",
-                concat!(
-                    "Add-Type -AssemblyName System.Windows.Forms; ",
-                    "$d = New-Object System.Windows.Forms.FolderBrowserDialog; ",
-                    "$d.Description = 'Keep Notes Sheets in a folder (OneDrive, Dropbox, iCloud Drive, etc.)'; ",
-                    "$d.ShowNewFolderButton = $true; ",
-                    "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ",
-                    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
-                    "Write-Output $d.SelectedPath }"
-                ),
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        (!s.is_empty()).then(|| PathBuf::from(s))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let out = std::process::Command::new("osascript")
-            .args([
-                "-e",
-                r#"POSIX path of (choose folder with prompt "Keep Notes Sheets in a folder")"#,
-            ])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        (!s.is_empty()).then(|| PathBuf::from(s))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        crate::platform::pick_folder("Keep Notes Sheets in a folder").ok().flatten()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        None
-    }
+    crate::platform::pick_folder("Keep OmaNotes in a folder").ok().flatten()
 }
 
 pub fn open_folder_in_shell(dir: &Path) {
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(dir).spawn();
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        crate::platform::open_in_desktop(dir);
-    }
+    crate::platform::open_in_desktop(dir);
 }
 
 #[cfg(test)]
@@ -724,7 +577,7 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let p = std::env::temp_dir().join(format!("notes-sheets-sync-{name}-{}", std::process::id()));
+            let p = std::env::temp_dir().join(format!("omanotes-sync-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
             std::fs::create_dir_all(&p).unwrap();
             Self(p)
@@ -803,22 +656,11 @@ mod tests {
 
     #[test]
     fn place_labels_and_settle_on() {
-        #[cfg(windows)]
-        {
-            assert_eq!(place_label(Path::new(r"C:\Users\me\OneDrive\Notes Sheets")), "OneDrive");
-            assert_eq!(place_label(Path::new(r"C:\Users\me\Dropbox\Notes Sheets")), "Dropbox");
-            assert_eq!(place_label(Path::new(r"C:\Users\me\iCloudDrive\Notes Sheets")), "iCloud Drive");
-            assert_eq!(place_label(Path::new(r"G:\My Drive\Notes Sheets")), "Google Drive");
-            assert_eq!(place_label(Path::new(r"C:\Sync\Finances\Notes Sheets")), "Finances");
-        }
-        #[cfg(not(windows))]
-        {
-            assert_eq!(place_label(Path::new("/home/me/OneDrive/Notes Sheets")), "OneDrive");
-            assert_eq!(place_label(Path::new("/home/me/Dropbox/Notes Sheets")), "Dropbox");
-            assert_eq!(place_label(Path::new("/home/me/Nextcloud/Notes Sheets")), "Nextcloud");
-            assert_eq!(place_label(Path::new("/home/me/Google Drive/Notes Sheets")), "Google Drive");
-            assert_eq!(place_label(Path::new("/home/me/Sync/Finances/Notes Sheets")), "Finances");
-        }
+        assert_eq!(place_label(Path::new("/home/me/OneDrive/OmaNotes")), "OneDrive");
+        assert_eq!(place_label(Path::new("/home/me/Dropbox/OmaNotes")), "Dropbox");
+        assert_eq!(place_label(Path::new("/home/me/Nextcloud/OmaNotes")), "Nextcloud");
+        assert_eq!(place_label(Path::new("/home/me/Google Drive/OmaNotes")), "Google Drive");
+        assert_eq!(place_label(Path::new("/home/me/Sync/Finances/OmaNotes")), "Finances");
 
         let tmp = TempDir::new("settle");
         let chosen = settle_on(&tmp.0).unwrap();

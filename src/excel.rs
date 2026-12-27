@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 /// Parse an Excel workbook (`.xlsx`, `.xls`, `.xlsm`, `.xlsb`, or `.ods`) from disk
-/// into one or more Notes Sheets `Sheet`s.
+/// into one or more OmaNotes `Sheet`s.
 pub fn parse_excel_file(path: &Path, start_id: u64) -> Result<Vec<Sheet>, String> {
     let base_name = clean_stem(path);
     let mut wb = open_workbook_auto(path)
@@ -188,7 +188,7 @@ fn build_sheet_from_ranges(
         sheet.set_cell(c, r, raw, style);
     }
 
-    // Overlay formulas so the Notes Sheets formula engine evaluates them live
+    // Overlay formulas so the OmaNotes formula engine evaluates them live
     if let Some(f_range) = formulas {
         for (r, c, f) in f_range.used_cells() {
             let r = r + fr_off;

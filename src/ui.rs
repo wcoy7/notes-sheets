@@ -262,18 +262,13 @@ fn sidebar(s: &AppState) -> El {
         .fill(c_chrome_bg())
         .border_sides([0.0, 0.0, 1.0, 0.0], c_accent_dark())
         .child(
-            if cfg!(target_os = "macos") {
-                // Empty space for the native macOS window traffic lights
-                el().w(64.0).h(1.0)
-            } else {
-                row().items_center().pl(4.0).gap(6.0)
-                    .child(icon(&icons::ALL_SHEETS, 14.0).color(c_chrome_text()))
-                    .child(
-                        text("Notes Sheets")
-                            .font(ui_style(12.2, 650.0, false, false))
-                            .color(c_chrome_text())
-                    )
-            }
+            row().items_center().pl(4.0).gap(6.0)
+                .child(icon(&icons::ALL_SHEETS, 14.0).color(c_chrome_text()))
+                .child(
+                    text("OmaNotes")
+                        .font(ui_style(12.2, 650.0, false, false))
+                        .color(c_chrome_text())
+                )
         )
         .child(
             row().gap(2.0).items_center()
@@ -717,9 +712,6 @@ fn main_pane(s: &AppState) -> El {
 fn qat_bar(s: &AppState) -> El {
     let mut left = row().gap(2.0).items_center();
     if !s.sidebar_visible() {
-        if cfg!(target_os = "macos") {
-            left = left.child(el().w(68.0).h(1.0));
-        }
         left = left
             .child(
                 chrome_icon_btn("btn-sidebar-reopen", &icons::SIDEBAR, 15.0, true, "Show sidebar")
@@ -5232,7 +5224,7 @@ fn render_breakdown_chart(series: &[(String, f64)]) -> El {
         .child(legend.scroll(ScrollSpec::default()).grow(1.0).min_h(0.0))
 }
 
-const APPLE_CHART_COLORS: &[u32] = &[
+const CHART_COLORS: &[u32] = &[
     0x0095FF, // Blue (Mortgage / Budget)
     0x5BD43F, // Green (Actual / PG&E)
     0xF4B400, // Amber
@@ -5252,7 +5244,7 @@ fn render_donut_chart(series: &[(String, f64)]) -> El {
         .iter()
         .enumerate()
         .filter(|(_, (_, v))| v.abs() > 0.001)
-        .map(|(i, (lbl, v))| (lbl.clone(), v.abs(), APPLE_CHART_COLORS[i % APPLE_CHART_COLORS.len()]))
+        .map(|(i, (lbl, v))| (lbl.clone(), v.abs(), CHART_COLORS[i % CHART_COLORS.len()]))
         .collect();
 
     let total: f64 = items.iter().map(|(_, v, _)| *v).sum();
@@ -5711,7 +5703,7 @@ fn customize_modal(s: &AppState) -> El {
     let draft = s.customize_draft.as_ref().unwrap_or(&s.ribbon_config);
     let is_ribbon = s.customize_pane == CustomizePane::Ribbon;
 
-    // Header bar matching the macOS "Ribbon and Toolbar" preferences window
+    // Header bar for the "Ribbon and Toolbar" preferences window
     let header = row()
         .key("cust-header")
         .w_full()

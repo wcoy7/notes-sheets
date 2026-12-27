@@ -119,7 +119,7 @@ impl Cell {
     }
 }
 
-/// Curated palette matching the Apple Notes + sage-green aesthetic.
+/// Curated palette matching the sage-green notes aesthetic.
 pub const TEXT_COLORS: &[(&str, Option<u32>)] = &[
     ("Default", None),
     ("Charcoal", Some(0x1F2320)),
@@ -2009,29 +2009,7 @@ impl Workbook {
     }
 
     pub fn storage_path() -> Option<PathBuf> {
-        #[cfg(target_os = "windows")]
-        {
-            let base = std::env::var_os("APPDATA")
-                .or_else(|| std::env::var_os("LOCALAPPDATA"))
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("USERPROFILE")
-                        .map(|h| PathBuf::from(h).join("AppData").join("Roaming"))
-                })?;
-            return Some(base.join("NotesSheets").join("workbook.json"));
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let home = std::env::var_os("HOME")?;
-            return Some(
-                PathBuf::from(home)
-                    .join("Library/Application Support/NotesSheets/workbook.json"),
-            );
-        }
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        {
-            Some(crate::platform::data_home()?.join("NotesSheets").join("workbook.json"))
-        }
+        Some(crate::platform::app_data_dir()?.join("workbook.json"))
     }
 
     pub fn save_to_disk(&self) {

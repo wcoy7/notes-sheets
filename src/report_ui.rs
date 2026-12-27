@@ -46,12 +46,7 @@ pub fn report_writer_overlay(s: &AppState) -> El {
     };
 
     // 1) Top Studio Toolbar
-    let mut toolbar_left = row().gap(8.0).items_center();
-    if cfg!(target_os = "macos") {
-        // Leave space for the native macOS window traffic lights
-        toolbar_left = toolbar_left.child(el().w(64.0).h(1.0));
-    }
-    toolbar_left = toolbar_left
+    let toolbar_left = row().gap(8.0).items_center()
         .child(
             row()
                 .key("rw-back")
@@ -975,7 +970,7 @@ fn design_canvas(
         .fill(Color::srgb(0xFFFFFF))
         .border(1.0, Color::srgb(0xCFD5D0))
         .child(
-            text("Crystal Formula Translator → Notes Sheets")
+            text("Crystal Formula Translator → OmaNotes")
                 .font(ui_style(9.8, 700.0, false, false))
                 .color(accent),
         )

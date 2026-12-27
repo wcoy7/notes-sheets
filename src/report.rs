@@ -481,7 +481,7 @@ pub fn create_report_from_template(
                 mk(
                     ReportControlKind::AddressBlock {
                         title: "SHIP FROM".into(),
-                        lines: vec!["Notes Sheets Warehouse".into(), "2001 Meridian Way".into(), "Portland, OR 97204".into()],
+                        lines: vec!["OmaNotes Warehouse".into(), "2001 Meridian Way".into(), "Portland, OR 97204".into()],
                     },
                     50.0,
                     false,
@@ -910,7 +910,7 @@ pub fn eval_report_formula_label(expr: &str, sheet: &Sheet, row: Option<usize>) 
     }
 }
 
-/// Translates common SAP Crystal Reports formula idioms into Notes Sheets syntax.
+/// Translates common SAP Crystal Reports formula idioms into OmaNotes syntax.
 pub fn translate_crystal_formula(crystal: &str) -> String {
     let mut s = crystal.trim().to_string();
     if s.is_empty() {
@@ -1066,7 +1066,7 @@ pub fn export_report_html(report: &ReportDef, sheet: &Sheet, rendered: &Rendered
 <style>
 @page {{ size: {paper} {orient}; margin: 0.55in; }}
 * {{ box-sizing: border-box; }}
-body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2320; background: #eef1ef; }}
+body {{ margin: 0; font-family: system-ui, sans-serif; color: #1f2320; background: #eef1ef; }}
 .bar {{ padding: 10px 16px; background: {accent}; color: #fff; display: flex; justify-content: space-between; align-items: center; }}
 .bar button {{ background: #fff; color: {accent}; border: none; border-radius: 5px; padding: 6px 12px; font-weight: 600; cursor: pointer; }}
 .page {{ width: 8.5in; min-height: 10in; margin: 18px auto; padding: 0.5in; background: #fff; box-shadow: 0 3px 14px rgba(0,0,0,0.12); display: flex; flex-direction: column; gap: 10px; page-break-after: always; break-after: page; }}

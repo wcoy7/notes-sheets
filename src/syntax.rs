@@ -187,7 +187,7 @@ pub fn sql_spans(src: &str, dark: bool) -> Vec<Span> {
     out
 }
 
-/// Returns live syntax highlights for Excel/Notes Sheets formulas (when starting with `=`).
+/// Returns live syntax highlights for Excel/OmaNotes formulas (when starting with `=`).
 pub fn formula_bar_spans(src: &str, dark: bool) -> Vec<Span> {
     if !src.trim_start().starts_with('=') {
         return Vec::new();

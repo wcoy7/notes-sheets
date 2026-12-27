@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Omabinder — Notes, Spreadsheets &amp; Reports for Omarchy</title>
+    <meta
+      name="description"
+      content="Omabinder keeps Markdown notes, spreadsheets with 75+ formula functions, live charts, banded reports, and SQL data sources together in one native Rust app for Omarchy."
+    />
+    <link rel="icon" type="image/png" href="icon.png" />
+    <style>
+      :root {
+        --bg: #f6f8f7;
+        --surface: #ffffff;
+        --surface-alt: #eef2f0;
+        --border: #d5ddd8;
+        --text: #161c18;
+        --muted: #4b5952;
+        --accent: #0f7a53;
+        --accent-soft: #e0f2ea;
+        --accent-text: #0b5d3f;
+        --code-bg: #151b18;
+        --code-text: #e8f1ec;
+        --nav-bg: color-mix(in srgb, var(--bg) 90%, transparent);
+        color-scheme: light dark;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f1417;
+          --surface: #161d22;
+          --surface-alt: #1d262d;
+          --border: #2a363f;
+          --text: #edf2f0;
+          --muted: #9eb0a9;
+          --accent: #34d399;
+          --accent-soft: #143228;
+          --accent-text: #6ee7b7;
+          --code-bg: #0b0f12;
+          --code-text: #e5f3ec;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.65;
+      }
+
+      a {
+        color: var(--accent-text);
+        text-decoration: none;
+      }
+
+      a:hover,
+      a:focus-visible {
+        text-decoration: underline;
+      }
+
+      .skip-link {
+        position: absolute;
+        left: -9999px;
+        top: 0;
+        background: var(--accent);
+        color: #091310;
+        padding: 0.6rem 1rem;
+        font-weight: 600;
+        z-index: 100;
+      }
+
+      .skip-link:focus {
+        left: 0.75rem;
+        top: 0.75rem;
+        border-radius: 0.5rem;
+      }
+
+      .top-index {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: var(--nav-bg);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .top-index-inner {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 0.65rem 1.25rem;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        overflow-x: auto;
+        scrollbar-width: thin;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-weight: 700;
+        color: var(--text);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .brand img {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+      }
+
+      .index-links {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        flex-wrap: nowrap;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .index-links a {
+        display: inline-block;
+        padding: 0.3rem 0.6rem;
+        border-radius: 0.45rem;
+        font-size: 0.86rem;
+        font-weight: 500;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .index-links a:hover,
+      .index-links a:focus-visible {
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        text-decoration: none;
+      }
+
+      main {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem 4rem;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 1.75rem;
+        align-items: center;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 1.15rem;
+        padding: 2rem;
+        margin-bottom: 2rem;
+      }
+
+      .hero-icon {
+        width: 104px;
+        height: 104px;
+        border-radius: 22px;
+        display: block;
+      }
+
+      .hero h1 {
+        margin: 0 0 0.5rem;
+        font-size: clamp(1.9rem, 4vw, 2.6rem);
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+
+      .hero p {
+        margin: 0 0 1.25rem;
+        color: var(--muted);
+        font-size: 1.05rem;
+        max-width: 62ch;
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.7rem;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.6rem 1.05rem;
+        border-radius: 0.6rem;
+        font-weight: 600;
+        font-size: 0.94rem;
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        color: var(--text);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #081510;
+      }
+
+      .btn:hover,
+      .btn:focus-visible {
+        text-decoration: none;
+        filter: brightness(1.06);
+      }
+
+      .toc-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+        padding: 1.25rem 1.5rem;
+        margin-bottom: 2.25rem;
+      }
+
+      .toc-card h2 {
+        margin: 0 0 0.85rem;
+        font-size: 0.95rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+      }
+
+      .toc-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 0.45rem 1.25rem;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .toc-grid a {
+        display: block;
+        padding: 0.25rem 0;
+        font-weight: 500;
+      }
+
+      section {
+        scroll-margin-top: 4.5rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+        padding: 1.65rem 1.75rem;
+        margin-bottom: 1.4rem;
+      }
+
+      section h2 {
+        margin: 0 0 0.6rem;
+        font-size: 1.45rem;
+        letter-spacing: -0.01em;
+      }
+
+      section h3 {
+        margin: 1.2rem 0 0.4rem;
+        font-size: 1.05rem;
+      }
+
+      .lead {
+        margin: 0 0 1rem;
+        color: var(--muted);
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+        gap: 1rem;
+      }
+
+      .card {
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+        padding: 1rem 1.1rem;
+      }
+
+      .card h3 {
+        margin: 0 0 0.35rem;
+        font-size: 1rem;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.94rem;
+      }
+
+      ul.clean {
+        margin: 0.4rem 0 0;
+        padding-left: 1.2rem;
+      }
+
+      ul.clean li {
+        margin-bottom: 0.35rem;
+      }
+
+      pre {
+        background: var(--code-bg);
+        color: var(--code-text);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        padding: 0.9rem 1.05rem;
+        overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.88rem;
+        line-height: 1.5;
+        margin: 0.7rem 0 1rem;
+      }
+
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.9em;
+        background: var(--surface-alt);
+        padding: 0.12rem 0.35rem;
+        border-radius: 0.3rem;
+      }
+
+      pre code {
+        background: transparent;
+        padding: 0;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 0.6rem;
+        font-size: 0.94rem;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 0.55rem 0.75rem;
+        border-bottom: 1px solid var(--border);
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .back-top {
+        display: inline-block;
+        margin-top: 1rem;
+        font-size: 0.86rem;
+        color: var(--muted);
+      }
+
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.9rem;
+        padding: 1.5rem 1rem 2.5rem;
+      }
+
+      @media (max-width: 640px) {
+        .hero {
+          grid-template-columns: 1fr;
+          text-align: left;
+        }
+        .hero-icon {
+          width: 78px;
+          height: 78px;
+        }
+      }
+    </style>
+  </head>
+  <body id="top">
+    <a class="skip-link" href="#overview">Skip to content</a>
+
+    <nav class="top-index" aria-label="Page sections">
+      <div class="top-index-inner">
+        <a class="brand" href="#top">
+          <img src="icon.png" alt="Omabinder icon" width="24" height="24" />
+          <span>Omabinder</span>
+        </a>
+        <ul class="index-links">
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#notes">Notes</a></li>
+          <li><a href="#spreadsheets">Spreadsheets</a></li>
+          <li><a href="#formulas">Formulas</a></li>
+          <li><a href="#charts">Charts</a></li>
+          <li><a href="#reports">Reports &amp; SQL</a></li>
+          <li><a href="#data-sources">Data Sources</a></li>
+          <li><a href="#templates">Templates</a></li>
+          <li><a href="#sync">Cloud Sync</a></li>
+          <li><a href="#omarchy">Omarchy</a></li>
+          <li><a href="#updates">Updates</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#shortcuts">Shortcuts</a></li>
+        </ul>
+      </div>
+    </nav>
+
+    <main>
+      <header class="hero">
+        <img class="hero-icon" src="icon.png" alt="Omabinder app icon" width="104" height="104" />
+        <div>
+          <h1>Omabinder</h1>
+          <p>
+            Rich Markdown notes, spreadsheets with 75+ formula functions, live GPU-rendered charts,
+            a banded Report Writer, and external SQL connectors — all in one native Rust binary built
+            for <a href="https://omarchy.org">Omarchy</a>.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#install">Quick Install</a>
+            <a class="btn" href="https://github.com/wcoy7/omabinder/releases/latest">Latest Release</a>
+            <a class="btn" href="https://github.com/wcoy7/omabinder">View on GitHub</a>
+          </div>
+        </div>
+      </header>
+
+      <div class="toc-card" aria-labelledby="index-heading">
+        <h2 id="index-heading">Index</h2>
+        <ul class="toc-grid">
+          <li><a href="#overview">1. Overview &amp; Workspace</a></li>
+          <li><a href="#notes">2. Rich Markdown Notes</a></li>
+          <li><a href="#spreadsheets">3. Spreadsheets, Grid &amp; File → New</a></li>
+          <li><a href="#formulas">4. Formula Engine (75+ Functions)</a></li>
+          <li><a href="#charts">5. Live GPU-Rendered Charts</a></li>
+          <li><a href="#reports">6. Banded Report Writer &amp; SQL</a></li>
+          <li><a href="#data-sources">7. Data Sources &amp; File Imports</a></li>
+          <li><a href="#templates">8. 14 Editable Templates</a></li>
+          <li><a href="#sync">9. Folders &amp; Cloud Sync</a></li>
+          <li><a href="#omarchy">10. Omarchy Integration &amp; Bar Widget</a></li>
+          <li><a href="#updates">11. Automatic Updates</a></li>
+          <li><a href="#install">12. Install &amp; Uninstall</a></li>
+          <li><a href="#shortcuts">13. Keyboard Shortcuts</a></li>
+        </ul>
+      </div>
+
+      <section id="overview">
+        <h2>1. Overview &amp; Workspace</h2>
+        <p class="lead">
+          Omabinder is built on <a href="https://github.com/anomalyco/rune">Rune</a> with a calm
+          sidebar for notes, sheets, reports, and folders, plus a customizable ribbon workspace that
+          stays out of your way until you need it.
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Customizable Ribbon &amp; QAT</h3>
+            <p>
+              Switch between <strong>Full Ribbon</strong>, <strong>Icons Only</strong>, and
+              <strong>Hidden</strong> modes. Customize which commands appear on the ribbon and Quick
+              Access Toolbar.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Backstage, KeyTips &amp; Radial Menu</h3>
+            <p>
+              Full-pane Backstage view for recent items, templates, imports, sync, and options.
+              Press <code>Ctrl+K</code> for the Command Palette or <code>Ctrl+M</code> for the
+              radial quick menu.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Live Themes</h3>
+            <p>
+              Follows your Omarchy theme live by default, with five built-in skins too:
+              <strong>Sage</strong>, <strong>Blue</strong>, <strong>Slate</strong>,
+              <strong>Plum</strong>, and <strong>Dark</strong>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Persistent Menu Bar</h3>
+            <p>
+              The menu bar stays visible across sheets, notes, and folder creation, with a familiar
+              <strong>File → New</strong> dialog for picking folder, name, and item type.
+            </p>
+          </div>
+        </div>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="notes">
+        <h2>2. Rich Markdown Notes</h2>
+        <p class="lead">
+          Create formatted documents right beside your spreadsheets in the same folders and cloud
+          sync.
+        </p>
+        <ul class="clean">
+          <li>
+            <strong>Formatted as you type:</strong> Headings, bulleted and numbered lists
+            (<code>Tab</code> and <code>Shift+Tab</code> nest them), quotes, code blocks, dividers,
+            links, and inline code.
+          </li>
+          <li>
+            <strong>Full font &amp; color control:</strong> Any installed font family, any size
+            (<code>Ctrl+[</code> / <code>Ctrl+]</code> step it), bold, italic, underline,
+            strikethrough, and 12 color swatches plus any hex color.
+          </li>
+          <li>
+            <strong>Inline images:</strong> Paste screenshots or image files with
+            <code>Ctrl+V</code>, or insert them from the toolbar. Images are embedded inside the
+            note so they sync and export cleanly, with S / M / L / Fit sizing.
+          </li>
+          <li>
+            <strong>Markdown underneath:</strong> Edit raw Markdown source directly, copy as
+            Markdown, export to <code>.md</code> with an images folder beside it, or import local
+            Markdown files and linked images.
+          </li>
+          <li>
+            <strong>Autosave:</strong> Saves automatically shortly after you stop typing and when
+            switching items.
+          </li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="spreadsheets">
+        <h2>3. Spreadsheets, Grid &amp; File → New</h2>
+        <p class="lead">
+          A fast native grid inspired by Excel and DevExpress TableView, paired with a clean
+          <strong>File → New</strong> dialog.
+        </p>
+        <ul class="clean">
+          <li>
+            <strong>File → New dialog:</strong> Pick your target <strong>Folder</strong>, enter a
+            <strong>Name</strong> at the bottom, and choose <strong>Note</strong>,
+            <strong>Sheet</strong>, or <strong>Report</strong>.
+          </li>
+          <li>
+            <strong>AutoFilter &amp; Sorting:</strong> Excel-style header dropdowns with
+            multi-column filtering, sorting, and quick reset controls.
+          </li>
+          <li>
+            <strong>Row Grouping &amp; Summaries:</strong> Group rows by column(s), collapse or
+            expand groups, and view per-column footer summaries.
+          </li>
+          <li>
+            <strong>Formatting &amp; Validation:</strong> Bold, italic, text/fill colors, vertical
+            alignment, number formats, styles gallery, conditional formatting, choice dropdowns, and
+            a built-in calendar date picker.
+          </li>
+          <li>
+            <strong>Page Setup &amp; Printing:</strong> Page scaling, orientation, print area, and
+            full-screen Print Preview.
+          </li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="formulas">
+        <h2>4. Formula Engine (75+ Functions)</h2>
+        <p class="lead">
+          Full tokenizer, recursive-descent parser, cycle detection (<code>#CYCLE!</code>),
+          relative/absolute reference shifting (<code>$A$1</code>, <code>$A1</code>,
+          <code>A$1</code>), and interactive arrow-key point mode while editing formulas.
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Math &amp; Stats</h3>
+            <p>
+              <code>SUM</code>, <code>SUMSQ</code>, <code>AVERAGE</code>, <code>MIN</code>,
+              <code>MAX</code>, <code>PRODUCT</code>, <code>COUNT</code>, <code>COUNTA</code>,
+              <code>COUNTBLANK</code>, <code>MEDIAN</code>, <code>MODE</code>, <code>RANK</code>,
+              <code>STDEV</code>, <code>STDEV.P</code>, <code>VAR</code>, <code>SUMPRODUCT</code>,
+              <code>ROUND</code>, <code>FLOOR</code>, <code>CEILING</code>, trig &amp; log helpers.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Conditional &amp; Logic</h3>
+            <p>
+              <code>COUNTIF</code>, <code>SUMIF</code>, <code>AVERAGEIF</code>,
+              <code>COUNTIFS</code>, <code>SUMIFS</code>, <code>AVERAGEIFS</code>,
+              <code>MAXIFS</code>, <code>MINIFS</code>, <code>IF</code>, <code>IFS</code>,
+              <code>SWITCH</code>, <code>AND</code>, <code>OR</code>, <code>NOT</code>,
+              <code>XOR</code>, <code>IFERROR</code>, <code>IFNA</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Lookup &amp; Reference</h3>
+            <p>
+              <code>VLOOKUP</code>, <code>HLOOKUP</code>, <code>XLOOKUP</code>,
+              <code>INDEX</code>, <code>MATCH</code>, <code>ROW</code>, <code>COLUMN</code>,
+              <code>ROWS</code>, <code>COLUMNS</code>, <code>CHOOSE</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Date, Text, Financial &amp; Info</h3>
+            <p>
+              <code>DATE</code>, <code>DAYS</code>, <code>EDATE</code>, <code>EOMONTH</code>,
+              <code>NETWORKDAYS</code>, <code>TODAY</code>, <code>NOW</code>, <code>CONCAT</code>,
+              <code>TEXTJOIN</code>, <code>TEXT</code>, <code>SUBSTITUTE</code>, <code>PMT</code>,
+              <code>FV</code>, <code>PV</code>, <code>NPV</code>, <code>ISBLANK</code>,
+              <code>ISNUMBER</code>, <code>ISERROR</code>.
+            </p>
+          </div>
+        </div>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="charts">
+        <h2>5. Live GPU-Rendered Charts</h2>
+        <p class="lead">
+          Charts pull directly from evaluated formula values — change a cell and watch the chart
+          update immediately. Click the chart type pill to cycle through 6 chart types:
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Donut &amp; Share</h3>
+            <p>Smooth vector ring chart with hollow total, plus proportional breakdown bar.</p>
+          </div>
+          <div class="card">
+            <h3>Grouped &amp; Bar</h3>
+            <p>Side-by-side Budget vs. Actual bars and classic vertical rounded bars.</p>
+          </div>
+          <div class="card">
+            <h3>H-Bar &amp; Line</h3>
+            <p>Horizontal progress-style bars and clean dot-and-stem trend views.</p>
+          </div>
+        </div>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="reports">
+        <h2>6. Banded Report Writer &amp; SQL</h2>
+        <p class="lead">
+          Build formatted reports directly from your sheets or external database queries.
+        </p>
+        <ul class="clean">
+          <li>
+            <strong>3 Studio Modes:</strong> <strong>Design</strong> (banded layout editor with
+            headers, details, group footers, and report footers), <strong>Preview</strong>
+            (paginated print preview with KPI cards and portrait/landscape orientation), and
+            <strong>SQL</strong> (raw SQL editor with presets and syntax highlighting).
+          </li>
+          <li>
+            <strong>5 Report Templates:</strong> Income Statement, Account Statement, Packing List,
+            Sales Dashboard, and Blank Banded.
+          </li>
+          <li>
+            <strong>Fields, Aggregations &amp; Charts:</strong> Special fields (page numbers, print
+            date, record counts), <code>Sum</code> / <code>Avg</code> / <code>Count</code> /
+            <code>Min</code> / <code>Max</code>, and embedded Bar, H-Bar, Line, and Pie charts.
+          </li>
+          <li>
+            <strong>Import &amp; Export:</strong> Export printable HTML or JSON report definitions,
+            and best-effort import of OLE2 Crystal Reports (<code>.rpt</code>) files.
+          </li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="data-sources">
+        <h2>7. Data Sources &amp; File Imports</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Databases</h3>
+            <p>SQLite, PostgreSQL, MySQL, SQL Server, and optional ODBC (<code>FEATURES=odbc</code>).</p>
+          </div>
+          <div class="card">
+            <h3>Web &amp; Flat Files</h3>
+            <p>REST / JSON / CSV from a URL or local file path, plus active/named workbook sheets.</p>
+          </div>
+          <div class="card">
+            <h3>Excel &amp; Apple Numbers</h3>
+            <p>Native <code>.xlsx</code> / <code>.xls</code> import via <code>calamine</code> and built-in <code>.numbers</code> parser.</p>
+          </div>
+          <div class="card">
+            <h3>QFX / OFX Bank Import</h3>
+            <p>
+              Pure-Rust OFX 1.x SGML and 2.x XML parser with duplicate detection, category guessing,
+              and live running balance formulas.
+            </p>
+          </div>
+        </div>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="templates">
+        <h2>8. 14 Editable Templates</h2>
+        <p class="lead">
+          Customize any template right in the grid, save your own with <strong>Save Current as
+          Template</strong>, or click <strong>Restore Defaults</strong> at any time.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Templates</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Finance</strong></td>
+              <td>Monthly Budget, Biweekly Budget, Savings Plan, Investment Monitoring, Debt Payoff, Net Worth, Subscriptions, Checkbook Register</td>
+            </tr>
+            <tr>
+              <td><strong>Work</strong></td>
+              <td>Freelance Invoice, Project Tracker</td>
+            </tr>
+            <tr>
+              <td><strong>Personal</strong></td>
+              <td>Recipes (live servings scaler), Trip Planner, Habit Tracker, Fitness &amp; Macros</td>
+            </tr>
+          </tbody>
+        </table>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="sync">
+        <h2>9. Folders &amp; Cloud Sync</h2>
+        <ul class="clean">
+          <li>
+            <strong>Folders &amp; Smart Folders:</strong> Organize notes, sheets, and reports into
+            folders, or create Smart Folders that collect items matching a keyword, tag, or value.
+          </li>
+          <li>
+            <strong>Local-First 3-Way Sync:</strong> Works with Nextcloud, Syncthing, Dropbox,
+            pCloud, MEGA, OneDrive, Google Drive, and Proton Drive using FNV-1a 3-way merging and
+            keep-both conflict handling.
+          </li>
+          <li>
+            <strong>Configurable Shared Folder Name:</strong> Choose your preferred sync subfolder
+            name right inside <strong>File → Cloud Sync → Shared Folder Name</strong> (defaults to
+            <code>Omabinder</code>).
+          </li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="omarchy">
+        <h2>10. Omarchy Integration &amp; Bar Widget</h2>
+        <ul class="clean">
+          <li>
+            <strong>Live Theme Following:</strong> Reads
+            <code>~/.local/state/omarchy/current/theme/colors.toml</code> and re-themes
+            automatically after <code>omarchy theme set</code> with no restart.
+          </li>
+          <li>
+            <strong>Hyprland Tiling:</strong> Window app id is <code>omabinder</code>. Narrow tiled
+            windows auto-hide the sidebar and compact the status bar.
+          </li>
+          <li>
+            <strong>Desktop Integration:</strong> Uses the XDG desktop portal file picker and
+            <code>wl-copy</code> / <code>wl-paste</code> Wayland clipboard.
+          </li>
+          <li>
+            <strong>Bar Widget Plugin:</strong> Optional Omarchy shell bar widget
+            (<code>io.github.wcoy7.omabinder</code>) with configurable <code>label</code>,
+            <code>tooltip</code>, and <code>onClick</code> in <code>shell.json</code>.
+          </li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="updates">
+        <h2>11. Automatic Updates</h2>
+        <p class="lead">
+          Omabinder silently checks GitHub Releases on startup and notifies you whenever a newer
+          version is available.
+        </p>
+        <ul class="clean">
+          <li>
+            <strong>Check manually:</strong> Open <strong>File → Options &amp; Theme → Updates</strong>
+            and click <strong>Check for Updates</strong> (or press <code>Ctrl+K</code> →
+            <strong>Check for Updates</strong>).
+          </li>
+          <li>
+            <strong>One-click self-update (Linux):</strong> Click <strong>Download &amp;
+            Install</strong> to download the matching <code>x86_64</code> or <code>aarch64</code>
+            archive, verify <code>SHA256SUMS.txt</code>, and atomically replace the running binary.
+          </li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="install">
+        <h2>12. Install &amp; Uninstall</h2>
+        <h3>Quick install on Omarchy (2 steps)</h3>
+        <p class="lead">
+          <code>omarchy plugin add</code> installs the bar widget launcher only — run
+          <code>bin/install</code> right after to download the verified prebuilt desktop app binary,
+          launcher entry, and icon.
+        </p>
+        <pre><code># Step 1 — Install and enable the bar widget plugin
+omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
+
+# Step 2 — Install the prebuilt Omabinder app (x86_64 or aarch64)
+~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/install</code></pre>
+
+        <h3>Build from source on Omarchy</h3>
+        <pre><code>omarchy pkg add rust make git openssl pkgconf
+git clone https://github.com/wcoy7/omabinder.git omabinder
+cd omabinder
+make install</code></pre>
+
+        <h3>Uninstall</h3>
+        <pre><code>~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/uninstall
+omarchy plugin remove io.github.wcoy7.omabinder</code></pre>
+        <p class="lead">
+          Your sheets, notes, and settings are kept in <code>~/.local/share/omabinder</code> and
+          <code>~/.config/omabinder</code>. Remove those directories too if you want a full wipe.
+        </p>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="shortcuts">
+        <h2>13. Keyboard Shortcuts</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>Arrow</code> / <code>Shift+Arrow</code></td>
+              <td>Move / extend selection (or navigate refs in formula point mode)</td>
+            </tr>
+            <tr>
+              <td><code>Tab</code> / <code>Shift+Tab</code></td>
+              <td>Move right / left (or nest / unnest lists in Notes)</td>
+            </tr>
+            <tr>
+              <td><code>Ctrl+B</code> / <code>Ctrl+I</code></td>
+              <td>Bold / Italic</td>
+            </tr>
+            <tr>
+              <td><code>Ctrl+C</code> / <code>Ctrl+V</code></td>
+              <td>Copy / Paste (shifts relative formula references)</td>
+            </tr>
+            <tr>
+              <td><code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code></td>
+              <td>Undo / Redo</td>
+            </tr>
+            <tr>
+              <td><code>Ctrl+N</code></td>
+              <td>New Sheet</td>
+            </tr>
+            <tr>
+              <td><code>Ctrl+K</code></td>
+              <td>Search commands &amp; Check for Updates</td>
+            </tr>
+            <tr>
+              <td><code>Ctrl+M</code></td>
+              <td>Radial quick menu</td>
+            </tr>
+            <tr>
+              <td><code>Esc</code></td>
+              <td>Dismiss modal, popover, Backstage, Print Preview, or Report Writer</td>
+            </tr>
+          </tbody>
+        </table>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+    </main>
+
+    <footer>
+      Omabinder is MIT licensed · <a href="https://github.com/wcoy7/omabinder">GitHub</a> ·
+      <a href="https://github.com/wcoy7/omabinder/releases">Releases</a> ·
+      Built for <a href="https://omarchy.org">Omarchy</a>
+    </footer>
+  </body>
+</html>

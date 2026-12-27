@@ -20,22 +20,24 @@ The original concept comes from Taylor at Laravel and the [Laravel Tables](https
 
 ## Install
 
-### Option A: Prebuilt Linux binary (fastest)
-
-Download the archive for your architecture from the [latest GitHub Release](https://github.com/wcoy7/omabinder/releases/latest) (`omabinder-linux-x86_64.tar.gz` for x86_64 or `omabinder-linux-aarch64.tar.gz` for ARM64), then extract and install it into `~/.local`:
+### Option A: Quick install on Omarchy (prebuilt binary + bar widget)
 
 ```sh
-tar -xzf omabinder-linux-x86_64.tar.gz   # or omabinder-linux-aarch64.tar.gz
-cd omabinder-linux-x86_64
-install -Dm755 omabinder ~/.local/bin/omabinder
-install -Dm644 share/omabinder.png ~/.local/share/icons/hicolor/512x512/apps/omabinder.png
-install -d ~/.local/share/applications
-sed "s|^Exec=omabinder$|Exec=$HOME/.local/bin/omabinder|; s|^TryExec=omabinder$|TryExec=$HOME/.local/bin/omabinder|" \
-  share/omabinder.desktop > ~/.local/share/applications/omabinder.desktop
-update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
+omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
+~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/install
 ```
 
-Verify the download checksum if you want using `SHA256SUMS.txt` from the same release (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
+`bin/install` detects your architecture (`x86_64` or `aarch64`), downloads the matching release archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest), verifies the checksum, and installs:
+
+| What | Where |
+| --- | --- |
+| Binary | `~/.local/bin/omabinder` |
+| Launcher entry | `~/.local/share/applications/omabinder.desktop` (open it with `Super + Space`) |
+| Icon | `~/.local/share/icons/hicolor/512x512/apps/omabinder.png` |
+| Sheets, notes, folders, templates, sync state | `~/.local/share/omabinder/` |
+| Settings (UI prefs, data sources) | `~/.config/omabinder/` |
+
+Click **Omabinder** in your bar or open it from the Apps menu (`Super + Space`).
 
 ### Option B: Build from source on Omarchy
 
@@ -56,17 +58,7 @@ cd omabinder
 make install
 ```
 
-`make install` builds a release binary and installs it **for your user only**, with no `sudo` and nothing written outside your home:
-
-| What | Where |
-| --- | --- |
-| Binary | `~/.local/bin/omabinder` |
-| Launcher entry | `~/.local/share/applications/omabinder.desktop` (open it with `Super + Space`) |
-| Icon | `~/.local/share/icons/hicolor/512x512/apps/omabinder.png` |
-| Sheets, notes, folders, templates, sync state | `~/.local/share/omabinder/` |
-| Settings (UI prefs, data sources) | `~/.config/omabinder/` |
-
-`make test` runs the Rust test suite. Set `PREFIX=` to install somewhere other than `~/.local`.
+`make install` builds a release binary and installs it **for your user only** into `~/.local` with no `sudo`. `make test` runs the Rust test suite. Set `PREFIX=` to install somewhere other than `~/.local`.
 
 **ODBC connector (optional).** It needs unixODBC, which Omarchy doesn't ship by default:
 
@@ -75,15 +67,11 @@ omarchy pkg add unixodbc
 make install FEATURES=odbc
 ```
 
-### Omarchy bar widget plugin (optional)
+### Bar widget plugin details
 
 **Dependencies:** Omarchy 4.5 / 4.6+ shell and the `omabinder` binary installed above.
 
-```sh
-omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
-```
-
-Click **Omabinder** in the bar to launch the app. You can customize `label`, `tooltip`, and `onClick` in `shell.json` (defaults match `manifest.json`). Shell plugins run unsandboxed inside the long-lived `omarchy-shell` process.
+You can customize `label`, `tooltip`, and `onClick` in `shell.json` (defaults match `manifest.json`). Shell plugins run unsandboxed inside the long-lived `omarchy-shell` process.
 
 Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and Markdown with `bin/format`.
 
@@ -91,22 +79,14 @@ Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and
 
 ## Uninstall
 
-Remove the bar widget plugin (if installed):
+Remove the desktop app and bar widget plugin:
 
 ```sh
+~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/uninstall
 omarchy plugin remove io.github.wcoy7.omabinder
 ```
 
-Remove the desktop app binary, launcher entry, and icon:
-
-```sh
-rm -f ~/.local/bin/omabinder \
-      ~/.local/share/applications/omabinder.desktop \
-      ~/.local/share/icons/hicolor/512x512/apps/omabinder.png
-update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
-```
-
-*(If you built from source and still have the cloned `omabinder` directory, `make uninstall` does the same thing.)*
+*(If you didn't install the plugin, run `make uninstall` from your cloned `omabinder` folder, or remove `~/.local/bin/omabinder`, `~/.local/share/applications/omabinder.desktop`, and `~/.local/share/icons/hicolor/512x512/apps/omabinder.png`.)*
 
 Your sheets, notes, and settings are kept. To remove them as well:
 

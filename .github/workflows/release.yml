@@ -87,6 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
             dist/omabinder-linux-*.tar.gz \
             dist/SHA256SUMS.txt \
             --generate-notes

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+PREFIX="${PREFIX:-${HOME}/.local}"
+BINDIR="${BINDIR:-${PREFIX}/bin}"
+DATADIR="${DATADIR:-${PREFIX}/share}"
+
+rm -f "${BINDIR}/omabinder" \
+  "${DATADIR}/applications/omabinder.desktop" \
+  "${DATADIR}/icons/hicolor/512x512/apps/omabinder.png"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q "${DATADIR}/applications" 2>/dev/null || true
+fi
+
+echo "Removed Omabinder binary, launcher entry, and icon from ${PREFIX}"
+echo "Your sheets, notes, and settings in ~/.local/share/omabinder and ~/.config/omabinder were kept."

@@ -1,14 +1,26 @@
 # Omabinder
 
-**Omabinder** keeps notes, spreadsheets and reports together for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune): a calm sidebar of notes, sheets and folders, a rich Markdown note editor, a fast grid with a real formula engine, live charts, a banded Report Writer, and connectors for SQLite, PostgreSQL, MySQL, SQL Server and REST/JSON/CSV, all in one binary.
-
-It fits in with the rest of the desktop: it follows your Omarchy theme live, uses the desktop's file picker and clipboard, tiles cleanly in Hyprland, and keeps everything in your home directory.
+**Omabinder** keeps notes, spreadsheets and reports together for [Omarchy](https://omarchy.org). It's a native, GPU-rendered Rust app built on [Rune](https://github.com/anomalyco/rune), paired with an optional Omarchy shell bar widget to launch it straight from your bar.
 
 The original concept comes from Taylor at Laravel and the [Laravel Tables](https://tables.laravel.com) project. See [Credits](#credits).
 
 ---
 
+## Key Features
+
+- **Rich Markdown Notes** — Headings, lists, quotes, code blocks, links, font/color controls, inline images, live Markdown source view, and `.md` import/export.
+- **Spreadsheets & Formulas** — Fast native grid with 75+ Excel-compatible functions, interactive formula point mode, cycle detection, AutoFilter, row grouping, conditional formatting, and data validation.
+- **Live Charts** — Donut, Grouped, Bar, H-Bar, Line, and Share charts that update live as cells change.
+- **Banded Report Writer & SQL** — Design, Preview, and SQL modes with 5 templates, aggregations, embedded charts, and printable HTML/JSON export.
+- **Data Sources & File Imports** — SQLite, PostgreSQL, MySQL, SQL Server, optional ODBC, REST/JSON/CSV, Excel (`.xlsx`/`.xls`), Apple Numbers (`.numbers`), and QFX/OFX bank statements.
+- **Cloud Folder Sync** — Local-first 3-way sync with Nextcloud, Syncthing, Dropbox, Google Drive, OneDrive, and others, plus a configurable **Shared Folder Name** in **File → Cloud Sync**.
+- **Built for Omarchy** — Live-follows your Omarchy theme, tiles cleanly in Hyprland (`class:omabinder`), uses the XDG portal file picker and `wl-copy`/`wl-paste`, and includes an optional bar widget plugin.
+
+---
+
 ## Install
+
+### 1. Omabinder desktop app
 
 You need Rust (1.99 or newer) and `make`:
 
@@ -26,10 +38,10 @@ make install
 | Binary | `~/.local/bin/omabinder` |
 | Launcher entry | `~/.local/share/applications/omabinder.desktop` (open it with `Super + Space`) |
 | Icon | `~/.local/share/icons/hicolor/512x512/apps/omabinder.png` |
-| Sheets, folders, templates, sync state | `~/.local/share/omabinder/` |
+| Sheets, notes, folders, templates, sync state | `~/.local/share/omabinder/` |
 | Settings (UI prefs, data sources) | `~/.config/omabinder/` |
 
-`make uninstall` removes the binary, launcher entry and icon, and keeps your sheets and settings. `make test` runs the test suite. Set `PREFIX=` to install somewhere other than `~/.local`.
+`make test` runs the Rust test suite. Set `PREFIX=` to install somewhere other than `~/.local`.
 
 **ODBC connector (optional).** It needs unixODBC, which Omarchy doesn't ship by default:
 
@@ -38,38 +50,49 @@ omarchy pkg add unixodbc
 make install FEATURES=odbc
 ```
 
+### 2. Omarchy bar widget plugin (optional)
+
+**Dependencies:** Omarchy 4.5 / 4.6+ shell and the `omabinder` binary installed above.
+
+```sh
+omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
+```
+
+Click **Omabinder** in the bar to launch the app. You can customize `label`, `tooltip`, and `onClick` in `shell.json` (defaults match `manifest.json`). Shell plugins run unsandboxed inside the long-lived `omarchy-shell` process.
+
+Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and Markdown with `bin/format`.
+
+---
+
+## Uninstall
+
+Remove the bar widget plugin (if installed):
+
+```sh
+omarchy plugin remove io.github.wcoy7.omabinder
+```
+
+Remove the desktop app binary, launcher entry, and icon (from inside your cloned `omabinder` directory):
+
+```sh
+make uninstall
+```
+
+Your sheets, notes, and settings are kept. To remove them as well:
+
+```sh
+rm -rf ~/.local/share/omabinder ~/.config/omabinder
+```
+
+---
+
 ## On Omarchy
 
 - **Theme.** The **Omarchy** skin (the default) paints the app from `~/.local/state/omarchy/current/theme/colors.toml`: background, foreground, accent, muted, red, and light or dark mode. It re-themes within a second or two of `omarchy theme set`, with no restart. Pick another skin from the palette button to opt out.
 - **Hyprland.** The window's app id is `omabinder`, so window rules can match `class:omabinder`. In a tiled, half-width window the sidebar hides itself and the status bar compacts; widen the window and the sidebar comes back.
 - **Files.** File and folder pickers go through the XDG desktop portal, the same dialog the rest of Omarchy uses. CSV and print exports land in your XDG Downloads folder.
 - **Clipboard.** Copy and paste use `wl-copy` / `wl-paste`, so cells paste into other apps and back.
-- **Sync.** Point it at a folder carried by Nextcloud, Syncthing, Dropbox or similar, and your sheets sync across machines with 3-way merging and keep-both on conflicts.
-
-### Bar widget plugin
-
-The `omarchy` branch also ships an Omarchy shell bar widget (`manifest.json` + `BarWidget.qml`) that launches `omabinder` from the bar.
-
-**Dependencies:** Omarchy 4.5 / 4.6+ shell and the `omabinder` binary (installed with `make install` above).
-
-**Install:**
-
-```sh
-git clone https://github.com/wcoy7/omabinder.git ~/.config/omarchy/plugins/io.github.wcoy7.omabinder
-omarchy plugin enable io.github.wcoy7.omabinder
-```
-
-**Usage:** Click the widget in the bar to run `omabinder`. Configure `label`, `tooltip`, and `onClick` in `shell.json`; defaults match `manifest.json`. Shell plugins run unsandboxed inside the long-lived `omarchy-shell` process.
-
-**Remove:**
-
-```sh
-omarchy plugin remove io.github.wcoy7.omabinder
-```
-
-Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and Markdown with `bin/format`.
-
-> **Note:** Marketplace listings clone a repository's default branch (`main`). To publish to the Omarchy Plugin Marketplace, host this plugin in a repository whose default branch contains `manifest.json`, `README.md`, `LICENSE`, and `preview.png` at the root.
+- **Sync.** Point it at a folder carried by Nextcloud, Syncthing, Dropbox or similar, and your sheets sync across machines with 3-way merging and keep-both on conflicts. Set your preferred subfolder name in **File → Cloud Sync → Shared Folder Name** (defaults to `Omabinder`).
 
 ---
 

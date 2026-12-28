@@ -12,30 +12,41 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - label: linux-x86_64
+            target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
-            arch_label: x86_64
-          - target: aarch64-unknown-linux-gnu
+            kind: linux
+          - label: linux-aarch64
+            target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
-            arch_label: aarch64
+            kind: linux
+          - label: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            os: windows-latest
+            kind: windows
+          - label: macos-aarch64
+            target: aarch64-apple-darwin
+            os: macos-latest
+            kind: macos
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Install build dependencies
+      - name: Install Linux build dependencies
+        if: matrix.kind == 'linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v6
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
@@ -46,9 +57,10 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked --target "${{ matrix.target }}"
 
-      - name: Package release archive
+      - name: Package Unix archive
+        if: matrix.kind != 'windows'
         run: |
-          PKG="omabinder-linux-${{ matrix.arch_label }}"
+          PKG="omabinder-${{ matrix.label }}"
           mkdir -p "dist/$PKG/share"
           cp "target/${{ matrix.target }}/release/omabinder" "dist/$PKG/omabinder"
           chmod 755 "dist/$PKG/omabinder"
@@ -57,11 +69,25 @@ jobs:
           cp LICENSE README.md "dist/$PKG/"
           tar -C dist -czf "dist/$PKG.tar.gz" "$PKG"
 
+      - name: Package Windows archive
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: |
+          $pkg = "omabinder-${{ matrix.label }}"
+          New-Item -ItemType Directory -Force -Path "dist/$pkg/share" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/omabinder.exe" "dist/$pkg/omabinder.exe"
+          Copy-Item "share/omabinder.png" "dist/$pkg/share/omabinder.png"
+          Copy-Item "LICENSE", "README.md" "dist/$pkg/"
+          Compress-Archive -Path "dist/$pkg" -DestinationPath "dist/$pkg.zip" -Force
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: omabinder-linux-${{ matrix.arch_label }}
-          path: dist/omabinder-linux-${{ matrix.arch_label }}.tar.gz
+          name: omabinder-${{ matrix.label }}
+          path: |
+            dist/omabinder-${{ matrix.label }}.tar.gz
+            dist/omabinder-${{ matrix.label }}.zip
+          if-no-files-found: error
 
   release:
     name: Publish GitHub Release
@@ -80,7 +106,7 @@ jobs:
       - name: Generate SHA256 checksums
         run: |
           cd dist
-          sha256sum omabinder-linux-*.tar.gz > SHA256SUMS.txt
+          sha256sum omabinder-*.tar.gz omabinder-*.zip > SHA256SUMS.txt
 
       - name: Create GitHub Release
         env:
@@ -88,6 +114,7 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
-            dist/omabinder-linux-*.tar.gz \
+            dist/omabinder-*.tar.gz \
+            dist/omabinder-*.zip \
             dist/SHA256SUMS.txt \
             --generate-notes

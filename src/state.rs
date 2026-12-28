@@ -295,6 +295,9 @@ pub struct AppState {
     pub sync_handle: Option<SyncHandle>,
     pub updater_handle: Option<crate::updater::UpdaterHandle>,
     pub update_status: crate::updater::UpdateStatus,
+    pub online_templates_handle: Option<crate::online_templates::OnlineTemplateHandle>,
+    pub online_templates_status: crate::online_templates::OnlineTemplateStatus,
+    pub online_templates_list: Vec<crate::online_templates::OnlineTemplate>,
     pub ribbon_mode: RibbonMode,
     pub ribbon_tab: RibbonTab,
     pub active_tab_id: String,
@@ -480,6 +483,9 @@ impl Default for AppState {
             sync_handle: None,
             updater_handle: None,
             update_status: crate::updater::UpdateStatus::Idle,
+            online_templates_handle: None,
+            online_templates_status: crate::online_templates::OnlineTemplateStatus::Idle,
+            online_templates_list: Vec::new(),
             ribbon_mode: prefs.ribbon_mode,
             ribbon_tab: prefs.ribbon_tab,
             active_tab_id: prefs.active_tab_id,
@@ -630,6 +636,9 @@ impl AppState {
             sync_handle: None,
             updater_handle: None,
             update_status: crate::updater::UpdateStatus::Idle,
+            online_templates_handle: None,
+            online_templates_status: crate::online_templates::OnlineTemplateStatus::Idle,
+            online_templates_list: Vec::new(),
             ribbon_mode: RibbonMode::Full,
             ribbon_tab: RibbonTab::Home,
             active_tab_id: "home".into(),
@@ -1301,6 +1310,10 @@ impl AppState {
             CommandId::BackupBinder => self.backup_binder(),
             CommandId::RestoreBinder => self.restore_binder(),
             CommandId::SpellCheck => self.spell_check_active(),
+            CommandId::OnlineTemplates => {
+                self.open_backstage(BackstageSection::Templates);
+                self.refresh_online_templates();
+            }
             CommandId::CycleTheme => self.cycle_theme_skin(),
             CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
             CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
@@ -3046,6 +3059,118 @@ impl AppState {
         let handle = crate::updater::start(waker);
         let _ = handle.tx.send(crate::updater::UpdateMsg::Check { silent: true });
         self.updater_handle = Some(handle);
+    }
+
+    pub fn start_online_templates(&mut self, waker: rune::Waker) {
+        self.online_templates_handle = Some(crate::online_templates::start(waker));
+    }
+
+    pub fn refresh_online_templates(&mut self) {
+        if let Some(handle) = &self.online_templates_handle {
+            self.online_templates_status = crate::online_templates::OnlineTemplateStatus::Loading;
+            let _ = handle.tx.send(crate::online_templates::OnlineTemplateMsg::Refresh);
+        }
+    }
+
+    pub fn install_online_template(&mut self, entry: crate::online_templates::OnlineTemplate) {
+        if let Some(handle) = &self.online_templates_handle {
+            let _ = handle.tx.send(crate::online_templates::OnlineTemplateMsg::Install(entry));
+        }
+    }
+
+    pub fn poll_online_templates(&mut self) -> bool {
+        let mut events = Vec::new();
+        if let Some(handle) = &self.online_templates_handle {
+            while let Ok(ev) = handle.rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        if events.is_empty() {
+            return false;
+        }
+        for ev in events {
+            match ev {
+                crate::online_templates::OnlineTemplateEvent::Status(status) => {
+                    if let crate::online_templates::OnlineTemplateStatus::Loaded(list) = &status {
+                        self.online_templates_list = list.clone();
+                    }
+                    if let crate::online_templates::OnlineTemplateStatus::Error(err) = &status {
+                        self.status_toast = Some(err.clone());
+                    }
+                    self.online_templates_status = status;
+                }
+                crate::online_templates::OnlineTemplateEvent::Downloaded { entry, body } => {
+                    self.apply_online_template(&entry, &body);
+                    self.online_templates_status =
+                        crate::online_templates::OnlineTemplateStatus::Loaded(
+                            self.online_templates_list.clone(),
+                        );
+                }
+            }
+        }
+        true
+    }
+
+    fn apply_online_template(&mut self, entry: &crate::online_templates::OnlineTemplate, body: &str) {
+        self.note_commit();
+        self.deck_commit();
+        self.cards_commit();
+        self.show_backstage = false;
+        self.active_tab_id = "home".into();
+        match entry.kind.as_str() {
+            "note" => {
+                let id = self.workbook.add_sheet(entry.name.clone());
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    let mut n = crate::note::Note::new();
+                    n.markdown = body.to_string();
+                    sheet.note = Some(n);
+                    sheet.cells.clear();
+                }
+                self.note_reload();
+                self.persist();
+                self.status_toast = Some(format!("Installed online note \"{}\"", entry.name));
+            }
+            "deck" => match serde_json::from_str::<crate::deck::SlideDeck>(body) {
+                Ok(deck) => {
+                    let id = self.workbook.add_sheet(entry.name.clone());
+                    if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                        sheet.deck = Some(deck);
+                        sheet.cells.clear();
+                    }
+                    self.deck_reload();
+                    self.persist();
+                    self.status_toast = Some(format!("Installed online deck \"{}\"", entry.name));
+                }
+                Err(e) => self.status_toast = Some(format!("Invalid deck template: {e}")),
+            },
+            "cards" => match serde_json::from_str::<crate::cards::FlashCardDeck>(body) {
+                Ok(cards) => {
+                    let id = self.workbook.add_sheet(entry.name.clone());
+                    if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                        sheet.cards = Some(cards);
+                        sheet.cells.clear();
+                    }
+                    self.cards_reload();
+                    self.persist();
+                    self.status_toast = Some(format!("Installed online cards \"{}\"", entry.name));
+                }
+                Err(e) => self.status_toast = Some(format!("Invalid flash card template: {e}")),
+            },
+            _ => match serde_json::from_str::<Sheet>(body) {
+                Ok(mut sheet) => {
+                    let id = self.workbook.next_id;
+                    self.workbook.next_id += 1;
+                    sheet.id = id;
+                    sheet.title = entry.name.clone();
+                    self.workbook.sheets.insert(0, sheet);
+                    self.workbook.active_id = id;
+                    self.sync_editors_from_active();
+                    self.persist();
+                    self.status_toast = Some(format!("Installed online sheet \"{}\"", entry.name));
+                }
+                Err(e) => self.status_toast = Some(format!("Invalid sheet template: {e}")),
+            },
+        }
     }
 
     pub fn check_for_updates(&mut self) {

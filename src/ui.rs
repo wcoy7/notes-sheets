@@ -7359,8 +7359,83 @@ fn backstage_view(s: &AppState) -> El {
                     .child(bs_action_btn("bs-save-tpl", "Save Current as Template", false).on_press(|s: &mut AppState| {
                         s.save_active_as_template();
                         s.close_backstage();
+                    }))
+                    .child(bs_action_btn("bs-refresh-online-tpl", "Refresh Online Templates", false).on_press(|s: &mut AppState| {
+                        s.refresh_online_templates();
                     })),
-            ),
+            )
+            .child({
+                use crate::online_templates::OnlineTemplateStatus;
+                let status_note = match &s.online_templates_status {
+                    OnlineTemplateStatus::Idle => "Click Refresh Online Templates to browse community templates from the templates branch.".to_string(),
+                    OnlineTemplateStatus::Loading => "Loading community templates from GitHub…".to_string(),
+                    OnlineTemplateStatus::Loaded(list) => format!("{} community templates available (publish via PR to the `templates` branch).", list.len()),
+                    OnlineTemplateStatus::Installing(name) => format!("Installing \"{name}\"…"),
+                    OnlineTemplateStatus::Error(err) => err.clone(),
+                };
+                let mut online_list = col().w_full().gap(8.0);
+                for entry in &s.online_templates_list {
+                    let e_clone = entry.clone();
+                    online_list = online_list.child(
+                        row()
+                            .key(format!("online-tpl-{}", entry.id))
+                            .w_full()
+                            .padding(12.0)
+                            .gap(12.0)
+                            .items_center()
+                            .justify_between()
+                            .radius(8.0)
+                            .fill(c_ribbon_bg())
+                            .border(1.0, c_border())
+                            .child(
+                                col()
+                                    .grow(1.0)
+                                    .gap(2.0)
+                                    .child(
+                                        text(format!("{}  ·  {}", entry.name, entry.category))
+                                            .font(ui_style(12.8, 650.0, false, false))
+                                            .color(c_text_primary()),
+                                    )
+                                    .child(
+                                        text(format!("{} (by {})", entry.description, entry.author))
+                                            .font(ui_style(11.4, 400.0, false, false))
+                                            .color(c_text_muted())
+                                            .truncate(),
+                                    ),
+                            )
+                            .child(
+                                el()
+                                    .key(format!("install-online-{}", entry.id))
+                                    .h(30.0)
+                                    .px(14.0)
+                                    .center()
+                                    .radius(7.0)
+                                    .fill(c_accent())
+                                    .hover(c_accent_text())
+                                    .on_press(move |s: &mut AppState| s.install_online_template(e_clone.clone()))
+                                    .child(
+                                        text("Install")
+                                            .font(ui_style(12.2, 600.0, false, false))
+                                            .color(c_canvas_bg()),
+                                    ),
+                            ),
+                    );
+                }
+                col()
+                    .w_full()
+                    .gap(8.0)
+                    .child(
+                        text("Online Templates")
+                            .font(ui_style(15.0, 700.0, false, false))
+                            .color(c_text_primary()),
+                    )
+                    .child(
+                        text(status_note)
+                            .font(ui_style(11.8, 400.0, false, false))
+                            .color(c_text_muted()),
+                    )
+                    .child(online_list)
+            }),
         BackstageSection::ImportExport => col()
             .w_full()
             .gap(14.0)

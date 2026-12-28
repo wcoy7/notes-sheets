@@ -13,6 +13,7 @@ mod model;
 mod note;
 mod note_state;
 mod numbers;
+mod online_templates;
 mod page_setup;
 mod platform;
 mod qfx;
@@ -713,11 +714,12 @@ fn main() {
             platform::watch_omarchy_theme(waker.clone());
             *s.note.image_cache.borrow_mut() = Some(rune::ImageCache::new(waker.clone()));
             s.start_sync(waker.clone());
-            s.start_updater(waker);
+            s.start_updater(waker.clone());
+            s.start_online_templates(waker);
         }),
         poll: Some(|s, _t, _tx| {
             let theme_changed = platform::take_omarchy_theme_changed();
-            s.poll_sync() | s.poll_updater() | theme_changed | s.note_poll() | s.deck_poll() | s.cards_poll()
+            s.poll_sync() | s.poll_updater() | s.poll_online_templates() | theme_changed | s.note_poll() | s.deck_poll() | s.cards_poll()
         }),
         on_key: Some(handle_key),
         ..AppSpec::new("Omabinder", (1080.0, 700.0), AppState::default, ui::view)

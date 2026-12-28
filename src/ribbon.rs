@@ -229,6 +229,7 @@ pub enum CommandId {
     BackupBinder,
     RestoreBinder,
     SpellCheck,
+    OnlineTemplates,
     CycleTheme,
     ThemeSage,
     ThemeBlue,
@@ -349,6 +350,7 @@ impl CommandId {
         CommandId::BackupBinder,
         CommandId::RestoreBinder,
         CommandId::SpellCheck,
+        CommandId::OnlineTemplates,
         CommandId::CycleTheme,
         CommandId::ThemeSage,
         CommandId::ThemeBlue,
@@ -469,6 +471,7 @@ impl CommandId {
             CommandId::BackupBinder => "Backup Binder…",
             CommandId::RestoreBinder => "Restore Binder…",
             CommandId::SpellCheck => "Spell Check",
+            CommandId::OnlineTemplates => "Online Templates",
             CommandId::CycleTheme => "Cycle Theme Skin",
             CommandId::ThemeSage => "Theme: Sage",
             CommandId::ThemeBlue => "Theme: Classic Blue",
@@ -590,6 +593,7 @@ impl CommandId {
             CommandId::BackupBinder => "Export your entire binder (all notes, sheets, slides, cards, and folders) to JSON",
             CommandId::RestoreBinder => "Restore your binder from a backup JSON file",
             CommandId::SpellCheck => "Check spelling in the active note, slide deck, flash cards, or sheet",
+            CommandId::OnlineTemplates => "Browse and install community templates from GitHub",
             CommandId::CycleTheme => "Switch to the next app color skin",
             CommandId::ThemeSage => "Apply the default Sage green skin",
             CommandId::ThemeBlue => "Apply the classic Office Blue skin",
@@ -732,6 +736,7 @@ impl CommandId {
             CommandId::BackupBinder => "Backup",
             CommandId::RestoreBinder => "Restore",
             CommandId::SpellCheck => "Spell",
+            CommandId::OnlineTemplates => "Online Tpls",
             CommandId::CycleTheme => "Theme",
             CommandId::ThemeSage => "Sage",
             CommandId::ThemeBlue => "Blue",
@@ -882,6 +887,7 @@ impl CommandId {
             | CommandId::BackupBinder
             | CommandId::RestoreBinder
             | CommandId::SpellCheck
+            | CommandId::OnlineTemplates
             | CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue
@@ -1021,6 +1027,7 @@ impl CommandId {
             CommandId::BackupBinder => &icons::SAVE,
             CommandId::RestoreBinder => &icons::UPLOAD,
             CommandId::SpellCheck => &icons::DOC_TEXT,
+            CommandId::OnlineTemplates => &icons::TEMPLATES,
             CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue

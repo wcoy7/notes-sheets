@@ -963,6 +963,13 @@ fn design_canvas(
         .child(top_btn("rw-add-bc39", "+ 3of9").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Barcode".into(), kind: crate::barcode::BarcodeKind::Code39, value: "ABC-123".into() })))
         .child(top_btn("rw-add-bc128", "+ 128").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Barcode".into(), kind: crate::barcode::BarcodeKind::Code128, value: "Omabinder-2026".into() })))
         .child(top_btn("rw-add-qr", "+ QR").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "QR Code".into(), kind: crate::barcode::BarcodeKind::QrCode, value: "https://wcoy7.github.io/omabinder/".into() })))
+        .child(top_btn("rw-add-ean13", "+ EAN-13").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "EAN-13".into(), kind: crate::barcode::BarcodeKind::Ean13, value: "400638133393".into() })))
+        .child(top_btn("rw-add-upca", "+ UPC-A").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "UPC-A".into(), kind: crate::barcode::BarcodeKind::UpcA, value: "03600029145".into() })))
+        .child(top_btn("rw-add-itf14", "+ ITF-14").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "ITF-14".into(), kind: crate::barcode::BarcodeKind::Itf14, value: "1001234567890".into() })))
+        .child(top_btn("rw-add-codabar", "+ Codabar").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Codabar".into(), kind: crate::barcode::BarcodeKind::Codabar, value: "12345-67".into() })))
+        .child(top_btn("rw-add-dm", "+ DM").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Data Matrix".into(), kind: crate::barcode::BarcodeKind::DataMatrix, value: "SN-1234".into() })))
+        .child(top_btn("rw-add-pdf417", "+ PDF417").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "PDF417".into(), kind: crate::barcode::BarcodeKind::Pdf417, value: "Omabinder".into() })))
+        .child(top_btn("rw-add-aztec", "+ Aztec").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Aztec".into(), kind: crate::barcode::BarcodeKind::Aztec, value: "PASS-42".into() })))
         .child(top_btn("rw-del-ctrl", "Remove Sel").on_press(|s: &mut AppState| s.delete_selected_report_control()));
 
     let translator_bar = col()

@@ -877,6 +877,60 @@ fn markdown_ribbon(s: &AppState) -> El {
                         .on_press(|s: &mut AppState, tx: &mut Tx| {
                             s.note_insert_barcode(crate::barcode::BarcodeKind::QrCode, "https://wcoy7.github.io/omabinder/", tx);
                         }),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-ean", &icons::COMPOSE, "EAN-13", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::Ean13, "400638133393", tx);
+                                }),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-upc", &icons::COMPOSE, "UPC-A", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::UpcA, "03600029145", tx);
+                                }),
+                        ),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-itf", &icons::COMPOSE, "ITF-14", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::Itf14, "1001234567890", tx);
+                                }),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-cb", &icons::COMPOSE, "Codabar", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::Codabar, "12345-67", tx);
+                                }),
+                        ),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-dm", &icons::SLIDES, "Data Matrix", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::DataMatrix, "SN-1234", tx);
+                                }),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-pdf", &icons::SLIDES, "PDF417", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::Pdf417, "Omabinder", tx);
+                                }),
+                        ),
+                )
+                .child(
+                    ribbon_small_btn("rb-md-aztec", &icons::SLIDES, "Aztec", false)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
+                            s.note_insert_barcode(crate::barcode::BarcodeKind::Aztec, "PASS-42", tx);
+                        }),
                 ),
         ))
 }

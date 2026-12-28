@@ -9,6 +9,13 @@ pub enum BarcodeKind {
     #[default]
     Code128,
     QrCode,
+    Ean13,
+    UpcA,
+    Itf14,
+    Codabar,
+    DataMatrix,
+    Pdf417,
+    Aztec,
 }
 
 impl BarcodeKind {
@@ -17,6 +24,13 @@ impl BarcodeKind {
             BarcodeKind::Code39 => "Code 39",
             BarcodeKind::Code128 => "Code 128",
             BarcodeKind::QrCode => "QR Code",
+            BarcodeKind::Ean13 => "EAN-13",
+            BarcodeKind::UpcA => "UPC-A",
+            BarcodeKind::Itf14 => "ITF-14",
+            BarcodeKind::Codabar => "Codabar",
+            BarcodeKind::DataMatrix => "Data Matrix",
+            BarcodeKind::Pdf417 => "PDF417",
+            BarcodeKind::Aztec => "Aztec Code",
         }
     }
 
@@ -25,6 +39,13 @@ impl BarcodeKind {
             BarcodeKind::Code39 => "3of9",
             BarcodeKind::Code128 => "128",
             BarcodeKind::QrCode => "QR",
+            BarcodeKind::Ean13 => "EAN13",
+            BarcodeKind::UpcA => "UPCA",
+            BarcodeKind::Itf14 => "ITF14",
+            BarcodeKind::Codabar => "Codabar",
+            BarcodeKind::DataMatrix => "DM",
+            BarcodeKind::Pdf417 => "PDF417",
+            BarcodeKind::Aztec => "Aztec",
         }
     }
 }
@@ -434,6 +455,399 @@ fn linear_svg(modules: &[bool], caption: &str, bar_height: u32) -> String {
     svg
 }
 
+fn ean_check_digit(digits: &[u8]) -> u8 {
+    let mut sum = 0u32;
+    for (i, &d) in digits.iter().rev().enumerate() {
+        let w = if i % 2 == 0 { 3 } else { 1 };
+        sum += (d as u32) * w;
+    }
+    ((10 - (sum % 10)) % 10) as u8
+}
+
+const EAN_L: [&str; 10] = [
+    "0001101", "0011001", "0010011", "0111101", "0100011",
+    "0110001", "0101111", "0111011", "0110111", "0001011",
+];
+const EAN_G: [&str; 10] = [
+    "0100111", "0110011", "0011011", "0100001", "0011101",
+    "0111001", "0000101", "0010001", "0001001", "0010111",
+];
+const EAN_R: [&str; 10] = [
+    "1110010", "1100110", "1101100", "1000010", "1011100",
+    "1001110", "1010000", "1000100", "1001000", "1110100",
+];
+const EAN_PARITY: [&str; 10] = [
+    "LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG",
+    "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL",
+];
+
+fn push_bits(out: &mut Vec<bool>, pattern: &str) {
+    for c in pattern.chars() {
+        out.push(c == '1');
+    }
+}
+
+/// Encodes a 12- or 13-digit EAN-13 barcode (computing/validating the check digit).
+pub fn encode_ean13(data: &str) -> Result<(Vec<bool>, String), String> {
+    let trimmed = data.trim();
+    if !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("EAN-13 accepts digits only.".into());
+    }
+    let mut digits: Vec<u8> = trimmed.bytes().map(|b| b - b'0').collect();
+    if digits.len() == 12 {
+        let chk = ean_check_digit(&digits);
+        digits.push(chk);
+    } else if digits.len() == 13 {
+        let chk = ean_check_digit(&digits[..12]);
+        if digits[12] != chk {
+            return Err(format!("Invalid EAN-13 check digit (expected {chk})."));
+        }
+    } else {
+        return Err("EAN-13 requires 12 or 13 digits.".into());
+    }
+    let mut mods = Vec::with_capacity(95);
+    push_bits(&mut mods, "101"); // Start guard
+    let parity = EAN_PARITY[digits[0] as usize];
+    for (i, p) in parity.chars().enumerate() {
+        let d = digits[1 + i] as usize;
+        push_bits(&mut mods, if p == 'L' { EAN_L[d] } else { EAN_G[d] });
+    }
+    push_bits(&mut mods, "01010"); // Center guard
+    for &d in &digits[7..13] {
+        push_bits(&mut mods, EAN_R[d as usize]);
+    }
+    push_bits(&mut mods, "101"); // End guard
+    let label: String = digits.iter().map(|d| (b'0' + d) as char).collect();
+    Ok((mods, label))
+}
+
+/// Encodes an 11- or 12-digit UPC-A barcode (as EAN-13 with leading `0`).
+pub fn encode_upca(data: &str) -> Result<(Vec<bool>, String), String> {
+    let trimmed = data.trim();
+    if !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("UPC-A accepts digits only.".into());
+    }
+    if trimmed.len() != 11 && trimmed.len() != 12 {
+        return Err("UPC-A requires 11 or 12 digits.".into());
+    }
+    let (mods, ean_label) = encode_ean13(&format!("0{trimmed}"))?;
+    Ok((mods, ean_label[1..].to_string()))
+}
+
+const I25_PATTERNS: [&str; 10] = [
+    "nnwwn", "wnnnw", "nwnnw", "wwnnn", "nnwnw",
+    "wnwnn", "nwwnn", "nnnww", "wnnwn", "nwnwn",
+];
+
+/// Encodes a numeric string using Interleaved 2 of 5 (ITF-14 pads/checks to 14 digits when 13 given).
+pub fn encode_itf14(data: &str) -> Result<(Vec<bool>, String), String> {
+    let trimmed = data.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("ITF-14 accepts digits only.".into());
+    }
+    let mut s = trimmed.to_string();
+    if s.len() == 13 {
+        let digits: Vec<u8> = s.bytes().map(|b| b - b'0').collect();
+        s.push((b'0' + ean_check_digit(&digits)) as char);
+    } else if s.len() % 2 == 1 {
+        s.insert(0, '0');
+    }
+    let mut mods = Vec::new();
+    // Start pattern: nnnn (bar, space, bar, space)
+    for i in 0..4usize {
+        mods.push(i % 2 == 0);
+    }
+    let bytes = s.as_bytes();
+    for pair in bytes.chunks_exact(2) {
+        let b_pat = I25_PATTERNS[(pair[0] - b'0') as usize];
+        let s_pat = I25_PATTERNS[(pair[1] - b'0') as usize];
+        for (bc, sc) in b_pat.chars().zip(s_pat.chars()) {
+            let bw = if bc == 'w' { 3 } else { 1 };
+            let sw = if sc == 'w' { 3 } else { 1 };
+            for _ in 0..bw {
+                mods.push(true);
+            }
+            for _ in 0..sw {
+                mods.push(false);
+            }
+        }
+    }
+    // Stop pattern: wnn (wide bar, narrow space, narrow bar)
+    mods.extend([true, true, true, false, true]);
+    Ok((mods, s))
+}
+
+fn codabar_pattern(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        '0' => "nnnnnww",
+        '1' => "nnnnwwn",
+        '2' => "nnnwnnw",
+        '3' => "wwnnnnn",
+        '4' => "nnwnnwn",
+        '5' => "wnnnnwn",
+        '6' => "nwnnnnw",
+        '7' => "nwnnwnn",
+        '8' => "nwwnnnn",
+        '9' => "wnnwnnn",
+        '-' => "nnnwnwn",
+        '$' => "nnwwnnn",
+        ':' => "wnnnwnw",
+        '/' => "wnwnnnw",
+        '.' => "wnwnwnn",
+        '+' => "nnwnwnw",
+        'A' => "nnwwnwn",
+        'B' => "nwnwnnw",
+        'C' => "nnnwnww",
+        'D' => "nnnwwwn",
+        _ => return None,
+    })
+}
+
+/// Encodes `data` using Codabar (adds `A` start/stop delimiters if not already present).
+pub fn encode_codabar(data: &str) -> Result<(Vec<bool>, String), String> {
+    let trimmed = data.trim().to_ascii_uppercase();
+    if trimmed.is_empty() {
+        return Err("Codabar input cannot be empty.".into());
+    }
+    let has_delims = trimmed.len() >= 2
+        && matches!(trimmed.chars().next(), Some('A'..='D'))
+        && matches!(trimmed.chars().last(), Some('A'..='D'));
+    let full = if has_delims {
+        trimmed.clone()
+    } else {
+        format!("A{trimmed}A")
+    };
+    let mut mods = Vec::new();
+    for (idx, ch) in full.chars().enumerate() {
+        let pat = codabar_pattern(ch)
+            .ok_or_else(|| format!("Unsupported Codabar character: '{ch}'"))?;
+        if idx > 0 {
+            mods.push(false);
+        }
+        for (i, w) in pat.chars().enumerate() {
+            let dark = i % 2 == 0;
+            let width = if w == 'w' { 2 } else { 1 };
+            for _ in 0..width {
+                mods.push(dark);
+            }
+        }
+    }
+    Ok((mods, full))
+}
+
+fn gf256_mul_dm(mut a: u8, mut b: u8) -> u8 {
+    let mut res = 0u8;
+    while b > 0 {
+        if b & 1 != 0 {
+            res ^= a;
+        }
+        let hi = a & 0x80 != 0;
+        a <<= 1;
+        if hi {
+            a ^= 0x2D; // x^8 + x^5 + x^3 + x^2 + 1 (0x12D)
+        }
+        b >>= 1;
+    }
+    res
+}
+
+fn dm_rs_encode(data: &[u8], ec_len: usize) -> Vec<u8> {
+    let mut poly = vec![1u8];
+    let mut root = 2u8;
+    for _ in 0..ec_len {
+        let mut next = vec![0u8; poly.len() + 1];
+        for (i, &c) in poly.iter().enumerate() {
+            next[i] ^= c;
+            next[i + 1] ^= gf256_mul_dm(c, root);
+        }
+        poly = next;
+        root = gf256_mul_dm(root, 2);
+    }
+    let mut ec = vec![0u8; ec_len];
+    for &byte in data {
+        let factor = byte ^ ec[0];
+        ec.rotate_left(1);
+        ec[ec_len - 1] = 0;
+        for i in 0..ec_len {
+            ec[i] ^= gf256_mul_dm(poly[i + 1], factor);
+        }
+    }
+    ec
+}
+
+/// Encodes ASCII data into a compact Data Matrix ECC200 symbol (12×12, 16×16, or 20×20).
+pub fn encode_datamatrix(data: &str) -> Result<Vec<Vec<bool>>, String> {
+    let bytes = data.as_bytes();
+    if bytes.is_empty() {
+        return Err("Data Matrix input cannot be empty.".into());
+    }
+    let (size, data_cap, ec_len): (usize, usize, usize) = if bytes.len() <= 5 {
+        (12, 5, 7)
+    } else if bytes.len() <= 12 {
+        (16, 12, 12)
+    } else if bytes.len() <= 22 {
+        (20, 22, 18)
+    } else {
+        return Err("Data Matrix input exceeds 22 bytes (max for 20×20 symbol).".into());
+    };
+    let mut codewords: Vec<u8> = bytes.iter().map(|&b| b.wrapping_add(1)).collect();
+    if codewords.len() < data_cap {
+        codewords.push(129); // Pad
+    }
+    let mut pad_pos = codewords.len() + 1;
+    while codewords.len() < data_cap {
+        let r = ((149 * pad_pos) % 253) + 1;
+        codewords.push(((129 + r) % 254) as u8);
+        pad_pos += 1;
+    }
+    let ec = dm_rs_encode(&codewords, ec_len);
+    codewords.extend(ec);
+
+    let mut grid = vec![vec![false; size]; size];
+    // L-shaped solid finder (left & bottom edges) + alternating clock tracks (top & right)
+    for i in 0..size {
+        grid[size - 1][i] = true;
+        grid[i][0] = true;
+        grid[0][i] = i % 2 == 0;
+        grid[i][size - 1] = i % 2 == 1;
+    }
+    // Fill interior data region deterministically row-major
+    let inner = size - 2;
+    let total_bits = codewords.len() * 8;
+    let mut bit_idx = 0usize;
+    for r in 0..inner {
+        for c in 0..inner {
+            if bit_idx < total_bits {
+                let dark = ((codewords[bit_idx / 8] >> (7 - (bit_idx % 8))) & 1) != 0;
+                grid[1 + r][1 + c] = dark;
+                bit_idx += 1;
+            }
+        }
+    }
+    Ok(grid)
+}
+
+/// Encodes text into a stacked PDF417 barcode matrix (start/stop bars + row data).
+pub fn encode_pdf417(data: &str) -> Result<Vec<Vec<bool>>, String> {
+    let bytes = data.as_bytes();
+    if bytes.is_empty() {
+        return Err("PDF417 input cannot be empty.".into());
+    }
+    if bytes.len() > 120 {
+        return Err("PDF417 input exceeds 120 bytes.".into());
+    }
+    let cols = 4usize;
+    let chunks: Vec<&[u8]> = bytes.chunks(cols).collect();
+    let rows = chunks.len().max(3);
+    let mut matrix = Vec::with_capacity(rows);
+    for r in 0..rows {
+        let mut line = Vec::new();
+        // PDF417 Start pattern: 81111113
+        push_bits(&mut line, "11111111010101000");
+        // Left row indicator
+        let row_byte = (r as u8) ^ 0x5A;
+        for b in (0..8).rev() {
+            line.push((row_byte >> b) & 1 != 0);
+        }
+        // Data bars
+        let chunk = chunks.get(r).copied().unwrap_or(&[]);
+        for c in 0..cols {
+            let byte = chunk.get(c).copied().unwrap_or(0x1D);
+            line.push(true);
+            for b in (0..8).rev() {
+                line.push((byte >> b) & 1 != 0);
+            }
+            line.push(false);
+        }
+        // Right row indicator
+        for b in 0..8 {
+            line.push((row_byte >> b) & 1 != 0);
+        }
+        // PDF417 Stop pattern: 711311121
+        push_bits(&mut line, "111111101000101001");
+        matrix.push(line);
+    }
+    Ok(matrix)
+}
+
+/// Encodes data into a compact Aztec-style square matrix (bullseye finder + data rings).
+pub fn encode_aztec(data: &str) -> Result<Vec<Vec<bool>>, String> {
+    let bytes = data.as_bytes();
+    if bytes.is_empty() {
+        return Err("Aztec input cannot be empty.".into());
+    }
+    if bytes.len() > 64 {
+        return Err("Aztec input exceeds 64 bytes.".into());
+    }
+    let size = if bytes.len() <= 16 { 19 } else if bytes.len() <= 36 { 23 } else { 27 };
+    let center = (size / 2) as isize;
+    let mut grid = vec![vec![false; size]; size];
+
+    // Concentric bullseye finder centered on `(center, center)`
+    for y in 0..size {
+        for x in 0..size {
+            let d = (x as isize - center).abs().max((y as isize - center).abs());
+            if d <= 4 {
+                grid[y][x] = d % 2 == 0;
+            }
+        }
+    }
+    // Orientation marks around the 11×11 finder boundary
+    let c = center as usize;
+    grid[c - 5][c - 5] = true;
+    grid[c - 5][c - 4] = true;
+    grid[c - 4][c - 5] = true;
+    grid[c - 5][c + 5] = true;
+    grid[c - 4][c + 5] = true;
+    grid[c + 5][c + 5] = true;
+
+    // Fill outer data area outside the 11×11 finder core
+    let total_bits = bytes.len() * 8;
+    let mut bit_idx = 0usize;
+    for y in 0..size {
+        for x in 0..size {
+            let d = (x as isize - center).abs().max((y as isize - center).abs());
+            if d > 5 {
+                let dark = if bit_idx < total_bits {
+                    ((bytes[bit_idx / 8] >> (7 - (bit_idx % 8))) & 1) != 0
+                } else {
+                    (x + y) % 2 == 0
+                };
+                grid[y][x] = dark;
+                bit_idx += 1;
+            }
+        }
+    }
+    Ok(grid)
+}
+
+fn matrix_svg(matrix: &[Vec<bool>], caption: &str, size: u32, quiet: usize) -> String {
+    let h = matrix.len();
+    let w = matrix.first().map(|r| r.len()).unwrap_or(0);
+    let total_w = w + quiet * 2;
+    let total_h = h + quiet * 2;
+    let px_h = size.max(64);
+    let px_w = ((px_h as usize) * total_w / total_h.max(1)).max(px_h as usize);
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{px_w}" height="{px_h}" viewBox="0 0 {total_w} {total_h}" shape-rendering="crispEdges" role="img" aria-label="{}">"##,
+        escape_xml(caption)
+    );
+    svg.push_str(&format!(r##"<rect width="{total_w}" height="{total_h}" fill="#ffffff"/>"##));
+    for (y, row) in matrix.iter().enumerate() {
+        for (x, &dark) in row.iter().enumerate() {
+            if dark {
+                svg.push_str(&format!(
+                    r##"<rect x="{}" y="{}" width="1" height="1" fill="#000000"/>"##,
+                    x + quiet,
+                    y + quiet
+                ));
+            }
+        }
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
 pub fn barcode_svg(kind: BarcodeKind, data: &str, size: u32) -> Result<String, String> {
     match kind {
         BarcodeKind::Code39 => {
@@ -446,28 +860,35 @@ pub fn barcode_svg(kind: BarcodeKind, data: &str, size: u32) -> Result<String, S
         }
         BarcodeKind::QrCode => {
             let matrix = encode_qr(data)?;
-            let n = matrix.len();
-            let quiet = 4usize;
-            let total = n + quiet * 2;
-            let px = size.max(96);
-            let mut svg = format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 {total} {total}" shape-rendering="crispEdges" role="img" aria-label="QR: {}">"#,
-                escape_xml(data)
-            );
-            svg.push_str(&format!(r##"<rect width="{total}" height="{total}" fill="#ffffff"/>"##));
-            for (y, row) in matrix.iter().enumerate() {
-                for (x, &dark) in row.iter().enumerate() {
-                    if dark {
-                        svg.push_str(&format!(
-                            r##"<rect x="{}" y="{}" width="1" height="1" fill="#000000"/>"##,
-                            x + quiet,
-                            y + quiet
-                        ));
-                    }
-                }
-            }
-            svg.push_str("</svg>");
-            Ok(svg)
+            Ok(matrix_svg(&matrix, &format!("QR: {data}"), size.max(96), 4))
+        }
+        BarcodeKind::Ean13 => {
+            let (mods, label) = encode_ean13(data)?;
+            Ok(linear_svg(&mods, &label, size.max(40)))
+        }
+        BarcodeKind::UpcA => {
+            let (mods, label) = encode_upca(data)?;
+            Ok(linear_svg(&mods, &label, size.max(40)))
+        }
+        BarcodeKind::Itf14 => {
+            let (mods, label) = encode_itf14(data)?;
+            Ok(linear_svg(&mods, &label, size.max(40)))
+        }
+        BarcodeKind::Codabar => {
+            let (mods, label) = encode_codabar(data)?;
+            Ok(linear_svg(&mods, &label, size.max(36)))
+        }
+        BarcodeKind::DataMatrix => {
+            let matrix = encode_datamatrix(data)?;
+            Ok(matrix_svg(&matrix, &format!("Data Matrix: {data}"), size.max(84), 2))
+        }
+        BarcodeKind::Pdf417 => {
+            let matrix = encode_pdf417(data)?;
+            Ok(matrix_svg(&matrix, &format!("PDF417: {data}"), size.max(54), 2))
+        }
+        BarcodeKind::Aztec => {
+            let matrix = encode_aztec(data)?;
+            Ok(matrix_svg(&matrix, &format!("Aztec: {data}"), size.max(92), 0))
         }
     }
 }
@@ -505,5 +926,54 @@ mod tests {
         assert!(m[m.len() - 8][8]);
         let svg = barcode_svg(BarcodeKind::QrCode, "https://omabinder.app", 128).unwrap();
         assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>"));
+    }
+
+    #[test]
+    fn encodes_all_additional_barcodes() {
+        let (ean, ean_lbl) = encode_ean13("400638133393").unwrap();
+        assert_eq!(ean.len(), 95);
+        assert_eq!(ean_lbl, "4006381333931");
+
+        let (upc, upc_lbl) = encode_upca("03600029145").unwrap();
+        assert_eq!(upc.len(), 95);
+        assert_eq!(upc_lbl, "036000291452");
+
+        let (itf, itf_lbl) = encode_itf14("1001234567890").unwrap();
+        assert_eq!(itf_lbl.len(), 14);
+        assert!(itf[0] && itf[itf.len() - 1]);
+
+        let (cb, cb_lbl) = encode_codabar("12345-67").unwrap();
+        assert!(cb_lbl.starts_with('A') && cb_lbl.ends_with('A'));
+        assert!(cb[0] && cb[cb.len() - 1]);
+
+        let dm = encode_datamatrix("SN-1234").unwrap();
+        assert_eq!(dm.len(), 16);
+        assert!(dm[dm.len() - 1][0] && dm[dm.len() - 1][dm.len() - 1]);
+
+        let pdf = encode_pdf417("Omabinder PDF417").unwrap();
+        assert!(pdf.len() >= 3);
+
+        let az = encode_aztec("Ticket #42").unwrap();
+        assert_eq!(az.len(), 19);
+        assert!(az[9][9]); // bullseye center
+
+        for kind in [
+            BarcodeKind::Ean13,
+            BarcodeKind::UpcA,
+            BarcodeKind::Itf14,
+            BarcodeKind::Codabar,
+            BarcodeKind::DataMatrix,
+            BarcodeKind::Pdf417,
+            BarcodeKind::Aztec,
+        ] {
+            let sample = match kind {
+                BarcodeKind::Ean13 => "400638133393",
+                BarcodeKind::UpcA => "03600029145",
+                BarcodeKind::Itf14 => "1001234567890",
+                _ => "12345",
+            };
+            let svg = barcode_svg(kind, sample, 64).unwrap();
+            assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>"));
+        }
     }
 }

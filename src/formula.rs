@@ -1910,6 +1910,55 @@ fn eval_function(name: &str, args: &[Expr], resolver: &mut dyn CellResolver) -> 
             },
             Err(e) => Value::Error(e),
         },
+        "EAN13" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_ean13(&s) {
+                Ok((_, label)) => Value::Text(format!("[EAN13: {label}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "UPCA" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_upca(&s) {
+                Ok((_, label)) => Value::Text(format!("[UPCA: {label}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "ITF14" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_itf14(&s) {
+                Ok((_, label)) => Value::Text(format!("[ITF14: {label}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "CODABAR" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_codabar(&s) {
+                Ok((_, label)) => Value::Text(format!("[Codabar: {label}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "DATAMATRIX" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_datamatrix(&s) {
+                Ok(_) => Value::Text(format!("[DM: {s}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "PDF417" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_pdf417(&s) {
+                Ok(_) => Value::Text(format!("[PDF417: {s}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "AZTEC" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_aztec(&s) {
+                Ok(_) => Value::Text(format!("[Aztec: {s}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
         "PROPER" => match require_text(args, 0, resolver) {
             Ok(s) => {
                 let mut out = String::new();

@@ -592,6 +592,13 @@ impl AppState {
             crate::barcode::BarcodeKind::Code39 => "barcode-39",
             crate::barcode::BarcodeKind::Code128 => "barcode-128",
             crate::barcode::BarcodeKind::QrCode => "qr",
+            crate::barcode::BarcodeKind::Ean13 => "ean-13",
+            crate::barcode::BarcodeKind::UpcA => "upc-a",
+            crate::barcode::BarcodeKind::Itf14 => "itf-14",
+            crate::barcode::BarcodeKind::Codabar => "codabar",
+            crate::barcode::BarcodeKind::DataMatrix => "datamatrix",
+            crate::barcode::BarcodeKind::Pdf417 => "pdf417",
+            crate::barcode::BarcodeKind::Aztec => "aztec",
         };
         let snippet = format!("\n```{fence}\n{value}\n```\n");
         if let Some(src) = &mut self.note.source {

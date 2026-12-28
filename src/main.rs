@@ -20,6 +20,7 @@ mod report;
 mod report_ui;
 mod ribbon;
 mod samples;
+mod spell;
 mod state;
 mod sync;
 mod updater;

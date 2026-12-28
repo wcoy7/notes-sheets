@@ -228,6 +228,7 @@ pub enum CommandId {
     About,
     BackupBinder,
     RestoreBinder,
+    SpellCheck,
     CycleTheme,
     ThemeSage,
     ThemeBlue,
@@ -347,6 +348,7 @@ impl CommandId {
         CommandId::About,
         CommandId::BackupBinder,
         CommandId::RestoreBinder,
+        CommandId::SpellCheck,
         CommandId::CycleTheme,
         CommandId::ThemeSage,
         CommandId::ThemeBlue,
@@ -466,6 +468,7 @@ impl CommandId {
             CommandId::About => "About Omabinder",
             CommandId::BackupBinder => "Backup Binder…",
             CommandId::RestoreBinder => "Restore Binder…",
+            CommandId::SpellCheck => "Spell Check",
             CommandId::CycleTheme => "Cycle Theme Skin",
             CommandId::ThemeSage => "Theme: Sage",
             CommandId::ThemeBlue => "Theme: Classic Blue",
@@ -586,6 +589,7 @@ impl CommandId {
             CommandId::About => "Show Omabinder version, counts, and license",
             CommandId::BackupBinder => "Export your entire binder (all notes, sheets, slides, cards, and folders) to JSON",
             CommandId::RestoreBinder => "Restore your binder from a backup JSON file",
+            CommandId::SpellCheck => "Check spelling in the active note, slide deck, flash cards, or sheet",
             CommandId::CycleTheme => "Switch to the next app color skin",
             CommandId::ThemeSage => "Apply the default Sage green skin",
             CommandId::ThemeBlue => "Apply the classic Office Blue skin",
@@ -727,6 +731,7 @@ impl CommandId {
             CommandId::About => "About",
             CommandId::BackupBinder => "Backup",
             CommandId::RestoreBinder => "Restore",
+            CommandId::SpellCheck => "Spell",
             CommandId::CycleTheme => "Theme",
             CommandId::ThemeSage => "Sage",
             CommandId::ThemeBlue => "Blue",
@@ -876,6 +881,7 @@ impl CommandId {
             | CommandId::About
             | CommandId::BackupBinder
             | CommandId::RestoreBinder
+            | CommandId::SpellCheck
             | CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue
@@ -1014,6 +1020,7 @@ impl CommandId {
             CommandId::About => &icons::HELP_CIRCLE,
             CommandId::BackupBinder => &icons::SAVE,
             CommandId::RestoreBinder => &icons::UPLOAD,
+            CommandId::SpellCheck => &icons::DOC_TEXT,
             CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue

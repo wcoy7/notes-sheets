@@ -281,4 +281,4 @@ Omabinder is built for [Omarchy](https://omarchy.org). It is a community app, no
 
 ## License
 
-[MIT](LICENSE). Built with Rust, Rune, caffeine, and strong opinions about hairline grid borders.
+[MIT](LICENSE). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for third-party crate license references. Built with Rust, Rune, caffeine, and strong opinions about hairline grid borders.

@@ -872,6 +872,10 @@ fn markdown_ribbon(s: &AppState) -> El {
                         .child(
                             ribbon_small_btn("rb-md-html", &icons::PRINT, "Export HTML", false)
                                 .on_press(|s: &mut AppState| s.note_export_html()),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-spell", &icons::DOC_TEXT, "Spell Check", false)
+                                .on_press(|s: &mut AppState| s.spell_check_active()),
                         ),
                 )
                 .child(

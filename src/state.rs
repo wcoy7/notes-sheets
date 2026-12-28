@@ -1300,6 +1300,7 @@ impl AppState {
             CommandId::About => self.open_about_modal(),
             CommandId::BackupBinder => self.backup_binder(),
             CommandId::RestoreBinder => self.restore_binder(),
+            CommandId::SpellCheck => self.spell_check_active(),
             CommandId::CycleTheme => self.cycle_theme_skin(),
             CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
             CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
@@ -3632,6 +3633,64 @@ impl AppState {
 
     pub fn close_about_modal(&mut self) {
         self.show_about_modal = false;
+    }
+
+    pub fn spell_check_active(&mut self) {
+        self.note_commit();
+        self.deck_commit();
+        self.cards_commit();
+        let sheet = self.workbook.active();
+        let mut combined = String::new();
+        combined.push_str(&sheet.title);
+        combined.push(' ');
+        if let Some(note) = &sheet.note {
+            combined.push_str(&note.plain_text());
+        } else if let Some(deck) = &sheet.deck {
+            for sl in &deck.slides {
+                combined.push_str(&sl.title);
+                combined.push(' ');
+                combined.push_str(&sl.body);
+                combined.push(' ');
+                combined.push_str(&sl.notes);
+                combined.push(' ');
+            }
+        } else if let Some(cards) = &sheet.cards {
+            for c in &cards.cards {
+                combined.push_str(&c.front);
+                combined.push(' ');
+                combined.push_str(&c.back);
+                combined.push(' ');
+            }
+        } else {
+            for cell in sheet.cells.values() {
+                if !cell.raw.starts_with('=') {
+                    combined.push_str(&cell.raw);
+                    combined.push(' ');
+                }
+            }
+        }
+        let checker = crate::spell::SpellChecker::new();
+        let issues = checker.check_text(&combined);
+        if issues.is_empty() {
+            self.status_toast = Some("Spell check: no issues found".into());
+        } else {
+            let preview: Vec<String> = issues
+                .iter()
+                .take(5)
+                .map(|i| {
+                    if let Some(s) = i.suggestions.first() {
+                        format!("{}→{s}", i.word)
+                    } else {
+                        i.word.clone()
+                    }
+                })
+                .collect();
+            self.status_toast = Some(format!(
+                "Spell check ({} found): {}",
+                issues.len(),
+                preview.join(", ")
+            ));
+        }
     }
 
     pub fn backup_binder(&mut self) {

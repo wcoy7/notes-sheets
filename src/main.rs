@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod barcode;
 mod cards;
 mod cards_state;
 mod deck;

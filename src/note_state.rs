@@ -587,6 +587,27 @@ impl AppState {
         self.persist();
     }
 
+    pub fn note_insert_barcode(&mut self, kind: crate::barcode::BarcodeKind, value: &str, tx: &mut Tx) {
+        let fence = match kind {
+            crate::barcode::BarcodeKind::Code39 => "barcode-39",
+            crate::barcode::BarcodeKind::Code128 => "barcode-128",
+            crate::barcode::BarcodeKind::QrCode => "qr",
+        };
+        let snippet = format!("\n```{fence}\n{value}\n```\n");
+        if let Some(src) = &mut self.note.source {
+            src.text.push_str(&snippet);
+            self.note_changed();
+            tx.focus("note-source", false);
+        } else {
+            self.note.sync_fonts();
+            self.note.edit.text.push_str(&snippet);
+            self.note.edit.set_block(Block::Paragraph);
+            self.note_changed();
+            Self::note_refocus(tx);
+        }
+        self.status_toast = Some(format!("Inserted {} Markdown block", kind.label()));
+    }
+
     pub fn note_word_count(&self) -> (usize, usize) {
         let t = &self.note.edit.text;
         let words = t.split_whitespace().filter(|w| *w != IMG_LABEL).count();

@@ -1889,6 +1889,27 @@ fn eval_function(name: &str, args: &[Expr], resolver: &mut dyn CellResolver) -> 
             Ok(s) => Value::Text(s.to_uppercase()),
             Err(e) => Value::Error(e),
         },
+        "BARCODE39" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_code39(&s) {
+                Ok(_) => Value::Text(format!("[3of9: {}]", s.trim().to_ascii_uppercase())),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "BARCODE128" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_code128(&s) {
+                Ok(_) => Value::Text(format!("[128: {s}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
+        "QRCODE" => match require_text(args, 0, resolver) {
+            Ok(s) => match crate::barcode::encode_qr(&s) {
+                Ok(_) => Value::Text(format!("[QR: {s}]")),
+                Err(_) => Value::Error(CalcError::Value),
+            },
+            Err(e) => Value::Error(e),
+        },
         "PROPER" => match require_text(args, 0, resolver) {
             Ok(s) => {
                 let mut out = String::new();

@@ -851,4 +851,32 @@ fn markdown_ribbon(s: &AppState) -> El {
                         .on_press(|s: &mut AppState| s.note_import()),
                 ),
         ))
+        .child(ribbon_group(
+            "Barcodes",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-bc39", &icons::COMPOSE, "Code 39", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::Code39, "ABC-123", tx);
+                                }),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-bc128", &icons::COMPOSE, "Code 128", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_barcode(crate::barcode::BarcodeKind::Code128, "Omabinder-2026", tx);
+                                }),
+                        ),
+                )
+                .child(
+                    ribbon_large_btn("rb-md-qr", &icons::SLIDES, "QR Code", false)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
+                            s.note_insert_barcode(crate::barcode::BarcodeKind::QrCode, "https://wcoy7.github.io/omabinder/", tx);
+                        }),
+                ),
+        ))
 }

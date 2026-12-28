@@ -176,6 +176,11 @@ pub enum ReportControlKind {
         label_col: usize,
         value_col: usize,
     },
+    Barcode {
+        label: String,
+        kind: crate::barcode::BarcodeKind,
+        value: String,
+    },
     NoteBox { title: String, body: String },
     AddressBlock { title: String, lines: Vec<String> },
     Rule,
@@ -199,6 +204,7 @@ impl ReportControlKind {
             }
             ReportControlKind::SummaryBox { title, .. } => format!("KPI: {title}"),
             ReportControlKind::Chart { title, kind, .. } => format!("Chart({}): {title}", kind.label()),
+            ReportControlKind::Barcode { label, kind, .. } => format!("{}({label})", kind.short_label()),
             ReportControlKind::NoteBox { title, .. } => format!("Note: {title}"),
             ReportControlKind::AddressBlock { title, .. } => title.clone(),
             ReportControlKind::Rule => "Horizontal Rule".into(),
@@ -1161,6 +1167,16 @@ tr.gf td {{ background: #f5f6f4; font-weight: 700; border-top: 1px solid #cfd6d1
                                 ));
                             }
                             html.push_str(&format!(r#"<div class="chart-box"><h4>{}</h4>{bars}</div>"#, html_esc(title)));
+                        }
+                        ReportControlKind::Barcode { label, kind, value } => {
+                            let size = if *kind == crate::barcode::BarcodeKind::QrCode { 112 } else { 44 };
+                            let svg = crate::barcode::barcode_svg(*kind, value, size)
+                                .unwrap_or_else(|e| format!(r#"<span style="color:#b00">{}</span>"#, html_esc(&e)));
+                            html.push_str(&format!(
+                                r#"<div class="chart-box" style="display:inline-block;text-align:center"><h4>{} ({})</h4>{svg}</div>"#,
+                                html_esc(label),
+                                html_esc(kind.label())
+                            ));
                         }
                         _ => {}
                     }

@@ -960,6 +960,9 @@ fn design_canvas(
         .child(top_btn("rw-add-note", "+ Note").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::NoteBox { title: "NOTE".into(), body: "Custom report commentary.".into() })))
         .child(top_btn("rw-add-kpi", "+ KPI").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::SummaryBox { title: "Total".into(), col: s.active.col, agg: ReportAgg::Sum })))
         .child(top_btn("rw-add-chart", "+ Chart").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Chart { title: "Chart".into(), kind: ReportChartKind::Bar, label_col: 0, value_col: s.active.col.max(1) })))
+        .child(top_btn("rw-add-bc39", "+ 3of9").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Barcode".into(), kind: crate::barcode::BarcodeKind::Code39, value: "ABC-123".into() })))
+        .child(top_btn("rw-add-bc128", "+ 128").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Barcode".into(), kind: crate::barcode::BarcodeKind::Code128, value: "Omabinder-2026".into() })))
+        .child(top_btn("rw-add-qr", "+ QR").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "QR Code".into(), kind: crate::barcode::BarcodeKind::QrCode, value: "https://wcoy7.github.io/omabinder/".into() })))
         .child(top_btn("rw-del-ctrl", "Remove Sel").on_press(|s: &mut AppState| s.delete_selected_report_control()));
 
     let translator_bar = col()

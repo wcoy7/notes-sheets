@@ -1,0 +1,10 @@
+{
+  "cards": [
+    { "id": 1, "title": "Define scope & success criteria", "status": "Todo", "due": "2026-12-30" },
+    { "id": 2, "title": "Draft wireframes / ER model", "status": "Todo", "due": "" },
+    { "id": 3, "title": "Implement core features", "status": "InProgress", "due": "" },
+    { "id": 4, "title": "Write unit tests & release notes", "status": "InProgress", "due": "" },
+    { "id": 5, "title": "Tag release & notify users", "status": "Done", "due": "" }
+  ],
+  "next_id": 6
+}

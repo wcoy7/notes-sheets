@@ -54,6 +54,15 @@
       "kind": "udm",
       "description": "Starter relational schema with customers, products, orders, and order_items.",
       "file": "templates/ecommerce-udm.json"
+    },
+    {
+      "id": "project-kanban",
+      "name": "Project Kanban Board",
+      "category": "Work",
+      "author": "Omabinder",
+      "kind": "kanban",
+      "description": "Starter To Do / In Progress / Done board for tracking milestones and releases.",
+      "file": "templates/project-kanban.json"
     }
   ]
 }

@@ -249,6 +249,23 @@ pub fn open_in_desktop(path: &Path) {
         .spawn();
 }
 
+/// Attempts to toggle native OS fullscreen for the active window.
+/// On Hyprland / Omarchy this dispatches `hyprctl dispatch fullscreen 0`.
+/// Other platforms remain a safe no-op until `rune` exposes `set_fullscreen` publicly.
+pub fn toggle_os_fullscreen(_enter: bool) {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+            let _ = std::process::Command::new("hyprctl")
+                .args(["dispatch", "fullscreen", "0"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Omarchy theme
 // ---------------------------------------------------------------------------

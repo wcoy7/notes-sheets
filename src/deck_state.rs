@@ -188,10 +188,14 @@ impl AppState {
     pub fn deck_start_present(&mut self) {
         self.deck_commit();
         self.deck.presenting = true;
+        crate::platform::toggle_os_fullscreen(true);
     }
 
     pub fn deck_stop_present(&mut self) {
-        self.deck.presenting = false;
+        if self.deck.presenting {
+            self.deck.presenting = false;
+            crate::platform::toggle_os_fullscreen(false);
+        }
     }
 
     pub fn deck_next_slide(&mut self) {

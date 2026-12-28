@@ -39,6 +39,7 @@ mod udm;
 mod udm_state;
 mod updater;
 mod syntax;
+mod tray;
 mod ui;
 
 use formula::CellPos;

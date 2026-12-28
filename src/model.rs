@@ -353,6 +353,9 @@ pub struct Sheet {
     /// `Some` when this item is a flash card deck instead of a spreadsheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<crate::cards::FlashCardDeck>,
+    /// `Some` when this item is a UDM / ER diagram instead of a spreadsheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub udm: Option<crate::udm::UdmDiagram>,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
 }
@@ -447,6 +450,7 @@ impl Sheet {
             note: None,
             deck: None,
             cards: None,
+            udm: None,
             values: HashMap::new(),
         };
         sheet.recalc();
@@ -594,6 +598,10 @@ impl Sheet {
         self.cards.is_some()
     }
 
+    pub fn is_udm(&self) -> bool {
+        self.udm.is_some()
+    }
+
     pub fn preview_text(&self) -> String {
         if let Some(note) = &self.note {
             return note.preview();
@@ -603,6 +611,9 @@ impl Sheet {
         }
         if let Some(cards) = &self.cards {
             return cards.preview_text();
+        }
+        if let Some(udm) = &self.udm {
+            return udm.preview_text();
         }
         let mut parts = Vec::new();
         for r in 1..self.row_count.min(6) {
@@ -646,6 +657,9 @@ impl Sheet {
             return cards.cards.iter().any(|c| {
                 c.front.to_lowercase().contains(&q) || c.back.to_lowercase().contains(&q)
             });
+        }
+        if let Some(udm) = &self.udm {
+            return udm.matches_search(&q);
         }
         for (pos, cell) in &self.cells {
             if cell.raw.to_lowercase().contains(&q) {

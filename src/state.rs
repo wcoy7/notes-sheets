@@ -228,6 +228,7 @@ pub enum NewItemKind {
     Report,
     Deck,
     Cards,
+    Udm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3934,7 +3935,7 @@ impl AppState {
         match kind {
             NewItemKind::Sheet => {
                 self.push_undo();
-                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards()).count() + 1;
+                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards() && !s.is_udm()).count() + 1;
                 let title = if raw_name.is_empty() {
                     format!("Untitled Sheet {n}")
                 } else {
@@ -4026,6 +4027,27 @@ impl AppState {
                 self.active_tab_id = "home".into();
                 self.sync_editors_from_active();
                 self.cards_reload();
+                self.persist();
+            }
+            NewItemKind::Udm => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_udm()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 {
+                        "Untitled UDM".to_string()
+                    } else {
+                        format!("Untitled UDM {n}")
+                    }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.udm = Some(crate::udm::UdmDiagram::sample());
+                    sheet.cells.clear();
+                }
+                self.active_tab_id = "home".into();
+                self.sync_editors_from_active();
                 self.persist();
             }
         }

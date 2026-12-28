@@ -15,6 +15,8 @@ mod note_view;
 mod deck_view;
 #[path = "cards_view.rs"]
 mod cards_view;
+#[path = "udm_view.rs"]
+mod udm_view;
 
 use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
@@ -223,7 +225,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let note_active = s.active_is_note();
     let deck_active = s.active_is_deck();
     let cards_active = s.active_is_cards();
-    root = root.child(if cards_active {
+    let udm_active = s.active_is_udm();
+    root = root.child(if udm_active {
+        udm_view::udm_pane(s)
+    } else if cards_active {
         cards_view::cards_pane(s)
     } else if deck_active {
         deck_view::deck_pane(s)
@@ -897,7 +902,9 @@ fn qat_bar(s: &AppState) -> El {
 
 fn ribbon_tab_bar(s: &AppState) -> El {
     let mut tabs = row().gap(2.0).items_end().h_full();
-    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_cards() {
+    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_udm() {
+        Some(&[("file", "File"), ("home", "Model"), ("scan", "Scan"), ("export", "Export")])
+    } else if s.active_is_cards() {
         Some(&[("file", "File"), ("home", "Cards"), ("study", "Study"), ("view", "View")])
     } else if s.active_is_deck() {
         Some(&[("file", "File"), ("home", "Slides"), ("design", "Design"), ("view", "View")])
@@ -4996,6 +5003,7 @@ fn file_new_modal(s: &AppState) -> El {
         (NewItemKind::Report, "Report", &icons::PRINT),
         (NewItemKind::Deck, "Slides", &icons::SLIDES),
         (NewItemKind::Cards, "Cards", &icons::COPY),
+        (NewItemKind::Udm, "UDM", &icons::ALL_SHEETS),
     ];
     let mut type_row = row().grow(1.0).gap(6.0);
     for (kind, label, ic) in type_options {
@@ -5028,11 +5036,12 @@ fn file_new_modal(s: &AppState) -> El {
         NewItemKind::Report => "Untitled Report",
         NewItemKind::Deck => "Untitled Presentation",
         NewItemKind::Cards => "Untitled Flash Cards",
+        NewItemKind::Udm => "Untitled UDM",
     };
 
     let card = col()
         .key("file-new-modal")
-        .w(560.0)
+        .w(610.0)
         .padding(20.0)
         .gap(14.0)
         .radius(14.0)

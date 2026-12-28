@@ -25,6 +25,8 @@ mod samples;
 mod spell;
 mod state;
 mod sync;
+mod udm;
+mod udm_state;
 mod updater;
 mod syntax;
 mod ui;

@@ -398,11 +398,16 @@
           <li><a href="#overview">Overview</a></li>
           <li><a href="#notes">Notes</a></li>
           <li><a href="#spreadsheets">Spreadsheets</a></li>
+          <li><a href="#presentations">Presentations</a></li>
+          <li><a href="#flashcards">Flash Cards</a></li>
+          <li><a href="#udm">UDM / ER</a></li>
+          <li><a href="#barcodes">Barcodes</a></li>
           <li><a href="#formulas">Formulas</a></li>
           <li><a href="#charts">Charts</a></li>
           <li><a href="#reports">Reports &amp; SQL</a></li>
           <li><a href="#data-sources">Data Sources</a></li>
           <li><a href="#templates">Templates</a></li>
+          <li><a href="#ai">AI &amp; MCP</a></li>
           <li><a href="#sync">Cloud Sync</a></li>
           <li><a href="#omarchy">Omarchy</a></li>
           <li><a href="#updates">Updates</a></li>
@@ -418,9 +423,10 @@
         <div>
           <h1>Omabinder</h1>
           <p>
-            Rich Markdown notes, spreadsheets with 75+ formula functions, live GPU-rendered charts,
-            a banded Report Writer, and external SQL connectors — all in one native Rust binary built
-            for <a href="https://omarchy.org">Omarchy</a>.
+            Markdown notes, spreadsheets with 75+ formula functions, slide decks, flash cards,
+            UDM / ER diagrams, 10 pure-Rust barcodes, live charts, banded reports, spell check,
+            online templates, and AI / MCP integration — all in one native Rust binary for
+            <a href="https://omarchy.org">Omarchy</a>, macOS, and Windows.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#install">Quick Install</a>
@@ -434,18 +440,23 @@
         <h2 id="index-heading">Index</h2>
         <ul class="toc-grid">
           <li><a href="#overview">1. Overview &amp; Workspace</a></li>
-          <li><a href="#notes">2. Rich Markdown Notes</a></li>
+          <li><a href="#notes">2. Rich Markdown Notes &amp; Spell Check</a></li>
           <li><a href="#spreadsheets">3. Spreadsheets, Grid &amp; File → New</a></li>
-          <li><a href="#formulas">4. Formula Engine (75+ Functions)</a></li>
-          <li><a href="#charts">5. Live GPU-Rendered Charts</a></li>
-          <li><a href="#reports">6. Banded Report Writer &amp; SQL</a></li>
-          <li><a href="#data-sources">7. Data Sources &amp; File Imports</a></li>
-          <li><a href="#templates">8. 14 Editable Templates</a></li>
-          <li><a href="#sync">9. Folders &amp; Cloud Sync</a></li>
-          <li><a href="#omarchy">10. Omarchy Integration &amp; Bar Widget</a></li>
-          <li><a href="#updates">11. Automatic Updates</a></li>
-          <li><a href="#install">12. Install &amp; Uninstall</a></li>
-          <li><a href="#shortcuts">13. Keyboard Shortcuts</a></li>
+          <li><a href="#presentations">4. Slide Decks (Presentations)</a></li>
+          <li><a href="#flashcards">5. Flash Cards</a></li>
+          <li><a href="#udm">6. UDM / ER Diagrams</a></li>
+          <li><a href="#barcodes">7. 10 Pure-Rust Barcodes</a></li>
+          <li><a href="#formulas">8. Formula Engine (75+ Functions)</a></li>
+          <li><a href="#charts">9. Live GPU-Rendered Charts</a></li>
+          <li><a href="#reports">10. Banded Report Writer &amp; SQL</a></li>
+          <li><a href="#data-sources">11. Data Sources &amp; File Imports</a></li>
+          <li><a href="#templates">12. Local &amp; Online Templates</a></li>
+          <li><a href="#ai">13. AI Agents, Skills &amp; MCP</a></li>
+          <li><a href="#sync">14. Folders, Search &amp; Cloud Sync</a></li>
+          <li><a href="#omarchy">15. Omarchy, macOS &amp; Windows</a></li>
+          <li><a href="#updates">16. Verified Automatic Updates</a></li>
+          <li><a href="#install">17. Install &amp; Uninstall</a></li>
+          <li><a href="#shortcuts">18. Keyboard Shortcuts</a></li>
         </ul>
       </div>
 
@@ -560,8 +571,69 @@
         <a class="back-top" href="#top">↑ Back to top</a>
       </section>
 
+      <section id="presentations">
+        <h2>4. Slide Decks (Presentations)</h2>
+        <p class="lead">
+          Build presentations right beside your notes and sheets, complete with a context-aware
+          <strong>Slides</strong> ribbon and full-screen presenter mode.
+        </p>
+        <ul class="clean">
+          <li><strong>4 layouts:</strong> Title, Bullets, Two Col, and Blank.</li>
+          <li><strong>5 themes:</strong> Obsidian, Emerald, Slate, Paper, and Midnight.</li>
+          <li><strong>Editor &amp; speaker notes:</strong> Slide thumbnail rail, Move Up/Down reorder, duplicate/delete, and collapsible Speaker Notes drawer.</li>
+          <li><strong>Full-screen presenter mode:</strong> Navigate with <code>Left</code> / <code>Right</code> / <code>Space</code>, show optional presenter notes, press <code>Esc</code> to exit.</li>
+          <li><strong>Export HTML slideshow:</strong> Standalone single-file HTML presentation with keyboard and click navigation.</li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="flashcards">
+        <h2>5. Flash Cards</h2>
+        <ul class="clean">
+          <li><strong>Dual-sided editor:</strong> Create, duplicate, delete, and reorder as many Front / Back cards as you need.</li>
+          <li><strong>Shuffle &amp; flip study mode:</strong> Shows the front side first; click the card or press <code>Space</code> / <code>Enter</code> to flip.</li>
+          <li><strong>Mastery scoring:</strong> Track <strong>Got It</strong> and <strong>Again</strong> counts right in the status bar.</li>
+          <li><strong>CSV / TSV import &amp; export:</strong> Bulk-load or back up card decks cleanly.</li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="udm">
+        <h2>6. UDM / ER Diagrams</h2>
+        <p class="lead">
+          Unified Data Model designer for scanning real database schemas and flat files into clean
+          entity-relationship diagrams.
+        </p>
+        <ul class="clean">
+          <li><strong>SQLite scanner:</strong> Reads tables, column types, primary keys, and foreign-key relationships directly from any SQLite database.</li>
+          <li><strong>Any-dialect SQL DDL scanner:</strong> Parses <code>CREATE TABLE</code>, <code>PRIMARY KEY</code>, and <code>FOREIGN KEY ... REFERENCES</code> from PostgreSQL, MySQL, SQL Server, or SQLite schema dumps.</li>
+          <li><strong>CSV scanner:</strong> Infers table names, column types (<code>INTEGER</code>, <code>REAL</code>, <code>BOOLEAN</code>, <code>DATE</code>, <code>TEXT</code>), and <code>id</code> / <code>*_id</code> key hints.</li>
+          <li><strong>Export:</strong> Standalone vector <strong>SVG</strong> ER diagram or <strong>Mermaid <code>erDiagram</code></strong> text.</li>
+        </ul>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
+      <section id="barcodes">
+        <h2>7. 10 Pure-Rust Barcodes</h2>
+        <p class="lead">
+          Zero extra dependencies — generate crisp vector barcodes in Spreadsheets, Report Writer
+          (live on-screen preview + inline SVG HTML export), and Markdown Notes.
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>1D Linear</h3>
+            <p>Code 39 (<code>=BARCODE39</code>), Code 128-B (<code>=BARCODE128</code>), EAN-13 (<code>=EAN13</code>), UPC-A (<code>=UPCA</code>), ITF-14 (<code>=ITF14</code>), and Codabar (<code>=CODABAR</code>).</p>
+          </div>
+          <div class="card">
+            <h3>2D Matrix &amp; Stacked</h3>
+            <p>QR Code (<code>=QRCODE</code>), Data Matrix (<code>=DATAMATRIX</code>), PDF417 (<code>=PDF417</code>), and Aztec Code (<code>=AZTEC</code>).</p>
+          </div>
+        </div>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
       <section id="formulas">
-        <h2>4. Formula Engine (75+ Functions)</h2>
+        <h2>8. Formula Engine (75+ Functions)</h2>
         <p class="lead">
           Full tokenizer, recursive-descent parser, cycle detection (<code>#CYCLE!</code>),
           relative/absolute reference shifting (<code>$A$1</code>, <code>$A1</code>,
@@ -611,7 +683,7 @@
       </section>
 
       <section id="charts">
-        <h2>5. Live GPU-Rendered Charts</h2>
+        <h2>9. Live GPU-Rendered Charts</h2>
         <p class="lead">
           Charts pull directly from evaluated formula values — change a cell and watch the chart
           update immediately. Click the chart type pill to cycle through 6 chart types:
@@ -634,7 +706,7 @@
       </section>
 
       <section id="reports">
-        <h2>6. Banded Report Writer &amp; SQL</h2>
+        <h2>10. Banded Report Writer &amp; SQL</h2>
         <p class="lead">
           Build formatted reports directly from your sheets or external database queries.
         </p>
@@ -663,7 +735,7 @@
       </section>
 
       <section id="data-sources">
-        <h2>7. Data Sources &amp; File Imports</h2>
+        <h2>11. Data Sources &amp; File Imports</h2>
         <div class="grid-2">
           <div class="card">
             <h3>Databases</h3>
@@ -689,10 +761,11 @@
       </section>
 
       <section id="templates">
-        <h2>8. 14 Editable Templates</h2>
+        <h2>12. Local &amp; Online Templates</h2>
         <p class="lead">
-          Customize any template right in the grid, save your own with <strong>Save Current as
-          Template</strong>, or click <strong>Restore Defaults</strong> at any time.
+          Use 14 built-in editable spreadsheet templates or browse community templates straight from
+          the <a href="https://github.com/wcoy7/omabinder/tree/templates"><code>templates</code> branch</a>
+          inside <strong>File → Templates → Refresh Online Templates</strong>.
         </p>
         <table>
           <thead>
@@ -708,7 +781,15 @@
             </tr>
             <tr>
               <td><strong>Work</strong></td>
-              <td>Freelance Invoice, Project Tracker</td>
+              <td>Freelance Invoice, Project Tracker, Team Meeting Notes (online), Weekly Sprint Plan (online)</td>
+            </tr>
+            <tr>
+              <td><strong>Presentations &amp; Study</strong></td>
+              <td>Product Pitch Deck (online), Product Launch Deck (online), Rust Essentials Flash Cards (online)</td>
+            </tr>
+            <tr>
+              <td><strong>Data Models</strong></td>
+              <td>E-Commerce ER Model / UDM (online)</td>
             </tr>
             <tr>
               <td><strong>Personal</strong></td>
@@ -719,8 +800,22 @@
         <a class="back-top" href="#top">↑ Back to top</a>
       </section>
 
+      <section id="ai">
+        <h2>13. AI Agents, Skills &amp; MCP</h2>
+        <p class="lead">
+          Auto-detects installed CLI agents across Omarchy/Linux, macOS, and Windows (<code>claude</code>,
+          <code>codex</code>, <code>gemini</code>, <code>aider</code>, <code>opencode</code>,
+          <code>llm</code>, <code>ollama</code>) and bundles <code>skills/omabinder/SKILL.md</code>.
+        </p>
+        <pre><code>omabinder --agents          # list detected AI CLI agents (JSON)
+omabinder --install-skill   # install SKILL.md into ~/.agents/skills/omabinder/
+omabinder --list            # list all binder items (JSON)
+omabinder --mcp             # stdio JSON-RPC 2.0 MCP server</code></pre>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
       <section id="sync">
-        <h2>9. Folders &amp; Cloud Sync</h2>
+        <h2>14. Folders, Search &amp; Cloud Sync</h2>
         <ul class="clean">
           <li>
             <strong>Folders &amp; Smart Folders:</strong> Organize notes, sheets, and reports into
@@ -741,7 +836,7 @@
       </section>
 
       <section id="omarchy">
-        <h2>10. Omarchy Integration &amp; Bar Widget</h2>
+        <h2>15. Omarchy, macOS &amp; Windows</h2>
         <ul class="clean">
           <li>
             <strong>Live Theme Following:</strong> Reads
@@ -766,7 +861,7 @@
       </section>
 
       <section id="updates">
-        <h2>11. Automatic Updates</h2>
+        <h2>16. Verified Automatic Updates</h2>
         <p class="lead">
           Omabinder silently checks GitHub Releases on startup and notifies you whenever a newer
           version is available.
@@ -787,7 +882,7 @@
       </section>
 
       <section id="install">
-        <h2>12. Install &amp; Uninstall</h2>
+        <h2>17. Install &amp; Uninstall</h2>
         <h3>Quick install on Omarchy (2 steps)</h3>
         <p class="lead">
           <code>omarchy plugin add</code> installs the bar widget launcher only — run
@@ -817,7 +912,7 @@ omarchy plugin remove io.github.wcoy7.omabinder</code></pre>
       </section>
 
       <section id="shortcuts">
-        <h2>13. Keyboard Shortcuts</h2>
+        <h2>18. Keyboard Shortcuts</h2>
         <table>
           <thead>
             <tr>

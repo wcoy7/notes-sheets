@@ -98,6 +98,22 @@ omarchy pkg add unixodbc
 make install FEATURES=odbc
 ```
 
+### macOS (Apple Silicon & Intel)
+
+Prebuilt archives are available for both `macos-aarch64` (Apple Silicon) and `macos-x86_64` (Intel) on [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest).
+
+Because release binaries are currently ad-hoc signed (without an Apple Developer ID / notarization yet), macOS Gatekeeper may block the first launch. Remove the quarantine attribute once before running:
+
+```sh
+# For the extracted binary:
+xattr -d com.apple.quarantine /path/to/omabinder
+
+# Or if installed as an app bundle:
+xattr -dr com.apple.quarantine /Applications/Omabinder.app
+```
+
+*(You can also allow it via **System Settings → Privacy & Security → Open Anyway**.)*
+
 ### Bar widget plugin details
 
 **Dependencies:** Omarchy 4.5 / 4.6+ shell and the `omabinder` binary installed above.

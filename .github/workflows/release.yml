@@ -14,6 +14,10 @@ jobs:
   build:
     name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +83,13 @@ jobs:
           Copy-Item "share/omabinder.png" "dist/$pkg/share/omabinder.png"
           Copy-Item "LICENSE", "README.md" "dist/$pkg/"
           Compress-Archive -Path "dist/$pkg" -DestinationPath "dist/$pkg.zip" -Force
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/omabinder-${{ matrix.label }}.tar.gz
+            dist/omabinder-${{ matrix.label }}.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7

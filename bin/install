@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+umask 077
 
 REPO="wcoy7/omabinder"
 PREFIX="${PREFIX:-${HOME}/.local}"
 BINDIR="${BINDIR:-${PREFIX}/bin}"
 DATADIR="${DATADIR:-${PREFIX}/share}"
+ALLOW_UNATTESTED="${OMABINDER_ALLOW_UNATTESTED:-0}"
 
 if [[ $(uname -s) != "Linux" ]]; then
   echo "bin/install: prebuilt binaries are only available for Linux" >&2
@@ -25,12 +27,19 @@ case $(uname -m) in
     ;;
 esac
 
-for cmd in curl tar sha256sum install sed; do
+for cmd in curl tar sha256sum install sed mktemp; do
   if ! command -v "${cmd}" >/dev/null 2>&1; then
     echo "bin/install: required command not found: ${cmd}" >&2
     exit 1
   fi
 done
+
+if [[ ${ALLOW_UNATTESTED} != "1" ]] && ! command -v gh >/dev/null 2>&1; then
+  echo "bin/install: gh (GitHub CLI) is required to verify build provenance attestations." >&2
+  echo "Install it with: omarchy pkg add github-cli" >&2
+  echo "Or re-run with OMABINDER_ALLOW_UNATTESTED=1 to bypass attestation verification." >&2
+  exit 1
+fi
 
 PKG="omabinder-linux-${ARCH}"
 ARCHIVE="${PKG}.tar.gz"
@@ -42,6 +51,10 @@ if command -v jq >/dev/null 2>&1; then
 fi
 
 if [[ -n ${TAG} ]]; then
+  if [[ ! ${TAG} =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "bin/install: refusing unexpected release tag: ${TAG}" >&2
+    exit 1
+  fi
   echo "Latest published release: ${TAG}"
   BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 else
@@ -57,12 +70,20 @@ if [[ -n ${TAG} && -f ${MANIFEST} ]] && command -v jq >/dev/null 2>&1; then
   fi
 fi
 
-TMPDIR=$(mktemp -d)
-trap 'rm -rf "${TMPDIR}"' EXIT
+TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/omabinder-install.XXXXXXXXXX")
+trap 'rm -rf -- "${TMPDIR}"' EXIT
+chmod 700 "${TMPDIR}"
 
 echo "Downloading ${ARCHIVE}..."
-curl -fL --progress-bar "${BASE_URL}/${ARCHIVE}" -o "${TMPDIR}/${ARCHIVE}"
-curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TMPDIR}/SHA256SUMS.txt"
+curl -fL --proto '=https' --tlsv1.2 --progress-bar "${BASE_URL}/${ARCHIVE}" -o "${TMPDIR}/${ARCHIVE}"
+curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/SHA256SUMS.txt" -o "${TMPDIR}/SHA256SUMS.txt"
+
+if [[ ${ALLOW_UNATTESTED} != "1" ]]; then
+  echo "Verifying GitHub build provenance attestation..."
+  gh attestation verify "${TMPDIR}/${ARCHIVE}" --repo "${REPO}"
+else
+  echo "WARNING: skipping build provenance verification (OMABINDER_ALLOW_UNATTESTED=1)." >&2
+fi
 
 echo "Verifying checksum..."
 (
@@ -71,14 +92,15 @@ echo "Verifying checksum..."
 )
 
 echo "Extracting ${ARCHIVE}..."
-tar -xzf "${TMPDIR}/${ARCHIVE}" -C "${TMPDIR}"
+tar -xzf "${TMPDIR}/${ARCHIVE}" -C "${TMPDIR}" --no-same-owner
 
 echo "Installing to ${PREFIX}..."
 install -Dm755 "${TMPDIR}/${PKG}/omabinder" "${BINDIR}/omabinder"
 install -Dm644 "${TMPDIR}/${PKG}/share/omabinder.png" "${DATADIR}/icons/hicolor/512x512/apps/omabinder.png"
 install -d "${DATADIR}/applications"
 sed "s|^Exec=omabinder$|Exec=${BINDIR}/omabinder|; s|^TryExec=omabinder$|TryExec=${BINDIR}/omabinder|" \
-  "${TMPDIR}/${PKG}/share/omabinder.desktop" >"${DATADIR}/applications/omabinder.desktop"
+  "${TMPDIR}/${PKG}/share/omabinder.desktop" >"${TMPDIR}/omabinder.desktop"
+install -Dm644 "${TMPDIR}/omabinder.desktop" "${DATADIR}/applications/omabinder.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q "${DATADIR}/applications" 2>/dev/null || true

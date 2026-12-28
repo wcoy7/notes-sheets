@@ -164,12 +164,14 @@ fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
             .iter()
             .find(|a| a.name == expected)
             .map(|a| a.browser_download_url.clone())
+            .filter(|u| validate_download_url(u))
     };
     let checksums_url = release
         .assets
         .iter()
         .find(|a| a.name == "SHA256SUMS.txt")
-        .map(|a| a.browser_download_url.clone());
+        .map(|a| a.browser_download_url.clone())
+        .filter(|u| validate_download_url(u));
 
     Ok(Some(ReleaseInfo {
         version,
@@ -180,7 +182,130 @@ fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
     }))
 }
 
+const TRUSTED_DOWNLOAD_PREFIX: &str = "https://github.com/wcoy7/omabinder/releases/download/";
+const GITHUB_REPO: &str = "wcoy7/omabinder";
+
+pub fn validate_download_url(url: &str) -> bool {
+    url.starts_with(TRUSTED_DOWNLOAD_PREFIX) && !url.contains("..") && !url.chars().any(char::is_whitespace)
+}
+
+fn random_hex_128() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let h1 = RandomState::new().build_hasher().finish();
+    let h2 = RandomState::new().build_hasher().finish();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let a = h1 ^ nanos ^ (std::process::id() as u64);
+    let b = h2 ^ nanos.rotate_left(17);
+    format!("{a:016x}{b:016x}")
+}
+
+struct StagingDir(PathBuf);
+
+impl StagingDir {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for StagingDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn create_private_staging_dir() -> Result<StagingDir, String> {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+
+    for _ in 0..16 {
+        let candidate = base.join(format!("omabinder-update-{}", random_hex_128()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&candidate) {
+            Ok(()) => {
+                verify_private_dir(&candidate)?;
+                return Ok(StagingDir(candidate));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Could not create secure staging directory: {e}")),
+        }
+    }
+    Err("Could not allocate a unique staging directory.".into())
+}
+
+fn verify_private_dir(path: &Path) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("Could not inspect staging directory: {e}"))?;
+    if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+        return Err("Staging path is not a regular directory.".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err("Staging directory permissions are too permissive.".into());
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if let Some(my_uid) = current_uid() {
+                if meta.uid() != my_uid {
+                    return Err("Staging directory is not owned by the current user.".into());
+                }
+            } else {
+                return Err("Could not determine current user ID for staging directory check.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    if let Some(home) = crate::platform::home_dir() {
+        if let Ok(meta) = std::fs::metadata(home) {
+            return Some(meta.uid());
+        }
+    }
+    let out = std::process::Command::new("id").arg("-u").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+fn write_new_private_file(dest: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(mode);
+    }
+    let mut file = opts
+        .open(dest)
+        .map_err(|e| format!("Refusing to write to existing or unsafe path: {e}"))?;
+    file.write_all(bytes)
+        .map_err(|e| format!("Failed to write file: {e}"))
+}
+
 fn download_to_file(url: &str, dest: &Path) -> Result<(), String> {
+    if !validate_download_url(url) {
+        return Err(format!("Refusing untrusted download URL: {url}"));
+    }
     let ua = format!("omabinder/{CURRENT_VERSION}");
     let bytes = ureq::get(url)
         .header("User-Agent", &ua)
@@ -189,88 +314,98 @@ fn download_to_file(url: &str, dest: &Path) -> Result<(), String> {
         .into_body()
         .read_to_vec()
         .map_err(|e| format!("Failed to read download: {e}"))?;
-    std::fs::write(dest, bytes).map_err(|e| format!("Failed to save download: {e}"))
+    write_new_private_file(dest, &bytes, 0o600)
+}
+
+fn verify_attestation(archive_path: &Path) -> Result<(), String> {
+    let output = std::process::Command::new("gh")
+        .args(["attestation", "verify"])
+        .arg(archive_path)
+        .args(["--repo", GITHUB_REPO])
+        .output()
+        .map_err(|_| {
+            "Independent verification requires GitHub CLI (`gh`). Install `github-cli` to use in-app auto-updates.".to_string()
+        })?;
+    if !output.status.success() {
+        return Err("Build provenance attestation failed; update aborted.".into());
+    }
+    Ok(())
 }
 
 fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
     let (Some(archive_url), Some(checksums_url)) = (&info.archive_url, &info.checksums_url) else {
         return Err(format!(
-            "No prebuilt binary for this platform. Download manually at {}",
+            "No trusted prebuilt binary for this platform. Download manually at {}",
             info.html_url
         ));
     };
+    if platform_archive_name() != Some(info.archive_name.as_str()) {
+        return Err("Unexpected archive name for this platform; update aborted.".into());
+    }
+    if !validate_download_url(archive_url) || !validate_download_url(checksums_url) {
+        return Err("Untrusted release asset URL; update aborted.".into());
+    }
 
-    let tmp_dir = std::env::temp_dir().join(format!("omabinder-update-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    std::fs::create_dir_all(&tmp_dir)
-        .map_err(|e| format!("Could not create temp directory: {e}"))?;
+    let staging = create_private_staging_dir()?;
+    let tmp_dir = staging.path();
+    let archive_path = tmp_dir.join(&info.archive_name);
+    let sums_path = tmp_dir.join("SHA256SUMS.txt");
 
-    let result = (|| -> Result<(), String> {
-        let archive_path = tmp_dir.join(&info.archive_name);
-        let sums_path = tmp_dir.join("SHA256SUMS.txt");
+    download_to_file(archive_url, &archive_path)?;
+    download_to_file(checksums_url, &sums_path)?;
 
-        download_to_file(archive_url, &archive_path)?;
-        download_to_file(checksums_url, &sums_path)?;
+    // Independently verify build provenance before trusting the archive or checksums.
+    verify_attestation(&archive_path)?;
 
-        let check = std::process::Command::new("sha256sum")
-            .args(["--check", "--ignore-missing", "SHA256SUMS.txt"])
-            .current_dir(&tmp_dir)
-            .output()
-            .map_err(|e| format!("Could not run sha256sum: {e}"))?;
-        if !check.status.success() {
-            return Err("Checksum verification failed; update aborted.".into());
+    let check = std::process::Command::new("sha256sum")
+        .args(["--check", "--ignore-missing", "SHA256SUMS.txt"])
+        .current_dir(tmp_dir)
+        .output()
+        .map_err(|e| format!("Could not run sha256sum: {e}"))?;
+    if !check.status.success() {
+        return Err("Checksum verification failed; update aborted.".into());
+    }
+
+    let extract = std::process::Command::new("tar")
+        .args(["-xzf", &info.archive_name, "--no-same-owner"])
+        .current_dir(tmp_dir)
+        .output()
+        .map_err(|e| format!("Could not run tar: {e}"))?;
+    if !extract.status.success() {
+        return Err("Failed to extract update archive.".into());
+    }
+
+    let pkg_dir_name = info.archive_name.trim_end_matches(".tar.gz");
+    let new_bin = tmp_dir.join(pkg_dir_name).join("omabinder");
+    if !new_bin.is_file() {
+        return Err("Update archive is missing the omabinder binary.".into());
+    }
+
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Could not locate current executable: {e}"))?;
+    replace_executable(&new_bin, &current_exe)?;
+
+    let new_icon = tmp_dir.join(pkg_dir_name).join("share").join("omabinder.png");
+    if new_icon.is_file() {
+        if let Some(icon_dest) = crate::platform::data_home()
+            .map(|d| d.join("icons/hicolor/512x512/apps/omabinder.png"))
+            .filter(|p| p.parent().is_some_and(Path::is_dir))
+        {
+            let _ = std::fs::copy(&new_icon, icon_dest);
         }
-
-        let extract = std::process::Command::new("tar")
-            .args(["-xzf", &info.archive_name])
-            .current_dir(&tmp_dir)
-            .output()
-            .map_err(|e| format!("Could not run tar: {e}"))?;
-        if !extract.status.success() {
-            return Err("Failed to extract update archive.".into());
-        }
-
-        let pkg_dir_name = info.archive_name.trim_end_matches(".tar.gz");
-        let new_bin = tmp_dir.join(pkg_dir_name).join("omabinder");
-        if !new_bin.is_file() {
-            return Err("Update archive is missing the omabinder binary.".into());
-        }
-
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Could not locate current executable: {e}"))?;
-        replace_executable(&new_bin, &current_exe)?;
-
-        let new_icon = tmp_dir.join(pkg_dir_name).join("share").join("omabinder.png");
-        if new_icon.is_file() {
-            if let Some(icon_dest) = crate::platform::data_home()
-                .map(|d| d.join("icons/hicolor/512x512/apps/omabinder.png"))
-                .filter(|p| p.parent().is_some_and(Path::is_dir))
-            {
-                let _ = std::fs::copy(&new_icon, icon_dest);
-            }
-        }
-        Ok(())
-    })();
-
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    }
+    Ok(())
 }
 
 fn replace_executable(new_bin: &Path, target: &Path) -> Result<(), String> {
     let parent = target
         .parent()
         .ok_or_else(|| "Current executable has no parent directory.".to_string())?;
-    let staged: PathBuf = parent.join(format!(".omabinder.update.{}", std::process::id()));
-    std::fs::copy(new_bin, &staged)
+    let bytes = std::fs::read(new_bin)
+        .map_err(|e| format!("Could not read verified binary: {e}"))?;
+    let staged: PathBuf = parent.join(format!(".omabinder.update.{}", random_hex_128()));
+    write_new_private_file(&staged, &bytes, 0o755)
         .map_err(|e| format!("Could not stage updated binary (check permissions): {e}"))?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(&staged, perms)
-            .map_err(|e| format!("Could not mark updated binary executable: {e}"))?;
-    }
 
     if let Err(e) = std::fs::rename(&staged, target) {
         let _ = std::fs::remove_file(&staged);
@@ -293,5 +428,33 @@ mod tests {
         assert!(is_newer_version("1.0.0", "0.9.9"));
         assert!(!is_newer_version("0.2.0", "0.2.0"));
         assert!(!is_newer_version("0.1.9", "0.2.0"));
+    }
+
+    #[test]
+    fn validates_download_urls_strictly() {
+        assert!(validate_download_url(
+            "https://github.com/wcoy7/omabinder/releases/download/v0.5.0/omabinder-linux-x86_64.tar.gz"
+        ));
+        assert!(!validate_download_url(
+            "http://github.com/wcoy7/omabinder/releases/download/v0.5.0/omabinder-linux-x86_64.tar.gz"
+        ));
+        assert!(!validate_download_url(
+            "https://evil.example/wcoy7/omabinder/releases/download/v0.5.0/a.tar.gz"
+        ));
+        assert!(!validate_download_url(
+            "https://github.com/wcoy7/omabinder/releases/download/v0.5.0/../other.tar.gz"
+        ));
+    }
+
+    #[test]
+    fn creates_unique_private_staging_dir_and_rejects_overwrite() {
+        let d1 = create_private_staging_dir().unwrap();
+        let d2 = create_private_staging_dir().unwrap();
+        assert_ne!(d1.path(), d2.path());
+        verify_private_dir(d1.path()).unwrap();
+
+        let f = d1.path().join("asset.bin");
+        write_new_private_file(&f, b"hello", 0o600).unwrap();
+        assert!(write_new_private_file(&f, b"overwrite", 0o600).is_err());
     }
 }

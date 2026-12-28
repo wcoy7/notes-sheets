@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "templates": [
+    {
+      "id": "meeting-notes",
+      "name": "Team Meeting Notes",
+      "category": "Work",
+      "author": "Omabinder",
+      "kind": "note",
+      "description": "Structured agenda, discussion notes, decisions, and action-item checklist.",
+      "file": "templates/meeting-notes.md"
+    },
+    {
+      "id": "pitch-deck",
+      "name": "Product Pitch Deck",
+      "category": "Presentations",
+      "author": "Omabinder",
+      "kind": "deck",
+      "description": "5-slide starter deck covering Problem, Solution, Market, Roadmap, and Ask.",
+      "file": "templates/pitch-deck.json"
+    },
+    {
+      "id": "rust-flashcards",
+      "name": "Rust Essentials Flash Cards",
+      "category": "Study",
+      "author": "Omabinder",
+      "kind": "cards",
+      "description": "Starter flash card deck covering ownership, borrowing, Result, and Option.",
+      "file": "templates/rust-flashcards.json"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "slides": [
+    { "id": 1, "title": "Product Pitch", "body": "One-line value proposition", "notes": "Welcome the audience and frame the problem.", "layout": "Title" },
+    { "id": 2, "title": "The Problem", "body": "• Pain point 1\n• Pain point 2\n• Cost of doing nothing", "notes": "Keep this focused on real user impact.", "layout": "TitleAndBullets" },
+    { "id": 3, "title": "The Solution", "body": "• How it works\n• Key differentiator\n• Live demo highlights", "notes": "Show rather than tell.", "layout": "TitleAndBullets" },
+    { "id": 4, "title": "Roadmap", "body": "Now\n• Core release\n---\nNext\n• Integrations & scale", "notes": "Highlight realistic milestones.", "layout": "TwoColumn" },
+    { "id": 5, "title": "Thank You", "body": "Questions & next steps", "notes": "Share contact link.", "layout": "Title" }
+  ],
+  "active_slide": 0,
+  "theme": "Obsidian",
+  "next_slide_id": 6
+}

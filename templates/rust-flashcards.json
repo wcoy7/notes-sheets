@@ -1,0 +1,10 @@
+{
+  "cards": [
+    { "id": 1, "front": "What are Rust's three ownership rules?", "back": "Each value has one owner; only one owner at a time; value is dropped when the owner goes out of scope." },
+    { "id": 2, "front": "Difference between &T and &mut T?", "back": "Multiple immutable borrows (&T) are allowed simultaneously, or one exclusive mutable borrow (&mut T)." },
+    { "id": 3, "front": "What type represents a value that may be absent?", "back": "Option<T> (Some(value) or None)." },
+    { "id": 4, "front": "What type represents a recoverable error?", "back": "Result<T, E> (Ok(value) or Err(error))." }
+  ],
+  "active_card": 0,
+  "next_card_id": 5
+}

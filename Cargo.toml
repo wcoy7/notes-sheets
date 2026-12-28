@@ -1,6 +1,6 @@
 [package]
 name = "omabinder"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 description = "A notes-style native spreadsheet and report writer for Omarchy, built with Rune."
 license = "MIT"

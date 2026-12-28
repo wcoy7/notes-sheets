@@ -441,15 +441,23 @@ fn sqlite_run_query(path: &str, source_name: &str, sql: &str, max_rows: usize) -
 
 fn postgres_connect(cfg: &DataSourceConfig, password: &str) -> Result<postgres::Client, String> {
     let t = cfg.target.trim();
-    let conn_str = if t.starts_with("postgres://") || t.starts_with("postgresql://") {
-        t.to_string()
-    } else {
-        let (host, port) = split_host_port(t, 5432);
-        let db = if cfg.database.is_empty() { "postgres" } else { &cfg.database };
-        let user = if cfg.username.is_empty() { "postgres" } else { &cfg.username };
-        format!("host={host} port={port} dbname={db} user={user} password='{password}' connect_timeout=8")
-    };
-    postgres::Client::connect(&conn_str, postgres::NoTls)
+    if t.starts_with("postgres://") || t.starts_with("postgresql://") {
+        return postgres::Client::connect(t, postgres::NoTls)
+            .map_err(|e| format!("PostgreSQL connect failed: {e}"));
+    }
+    let (host, port) = split_host_port(t, 5432);
+    let db = if cfg.database.is_empty() { "postgres" } else { &cfg.database };
+    let user = if cfg.username.is_empty() { "postgres" } else { &cfg.username };
+    let mut pg_cfg = postgres::Config::new();
+    pg_cfg
+        .host(&host)
+        .port(port)
+        .dbname(db)
+        .user(user)
+        .password(password)
+        .connect_timeout(std::time::Duration::from_secs(8));
+    pg_cfg
+        .connect(postgres::NoTls)
         .map_err(|e| format!("PostgreSQL connect failed: {e}"))
 }
 

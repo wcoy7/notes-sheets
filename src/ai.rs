@@ -61,6 +61,11 @@ pub fn install_bundled_skill() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Could not create skills directory: {e}"))?;
     let dest = dir.join("SKILL.md");
+    if let Ok(meta) = std::fs::symlink_metadata(&dest) {
+        if meta.file_type().is_symlink() {
+            return Err("Refusing to overwrite symlink at SKILL.md.".into());
+        }
+    }
     std::fs::write(&dest, BUNDLED_SKILL_MD)
         .map_err(|e| format!("Could not write SKILL.md: {e}"))?;
     Ok(dest)

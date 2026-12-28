@@ -8,15 +8,62 @@
 
 use crate::crypto;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
+pub const MAX_PEERS: usize = 32;
+pub const MAX_SEEN_FRAMES: usize = 512;
 pub const DEFAULT_LAN_PORT: u16 = 47890;
+
+/// Reads at most `MAX_FRAME_BYTES + 1` bytes up to the next newline to prevent unbounded memory DoS.
+fn read_bounded_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<String>> {
+    let mut buf = Vec::new();
+    let mut limited = reader.take((MAX_FRAME_BYTES + 1) as u64);
+    let n = limited.read_until(b'\n', &mut buf)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.len() > MAX_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Collab frame exceeded 64 KiB limit",
+        ));
+    }
+    let s = String::from_utf8(buf)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    Ok(Some(s))
+}
+
+#[derive(Default)]
+struct ReplayGuard {
+    seen: HashSet<String>,
+    order: VecDeque<String>,
+}
+
+impl ReplayGuard {
+    /// Returns `true` if the frame is fresh (not seen recently).
+    fn accept(&mut self, frame: &str) -> bool {
+        let trimmed = frame.trim();
+        // Key on the envelope header + salt + nonce + tag prefix (before ciphertext).
+        let sig: String = trimmed.split(':').take(4).collect::<Vec<_>>().join(":");
+        if self.seen.contains(&sig) {
+            return false;
+        }
+        if self.order.len() >= MAX_SEEN_FRAMES {
+            if let Some(old) = self.order.pop_front() {
+                self.seen.remove(&old);
+            }
+        }
+        self.seen.insert(sig.clone());
+        self.order.push_back(sig);
+        true
+    }
+}
 
 pub const PEER_COLORS: &[u32] = &[
     0x10B981, // emerald
@@ -179,6 +226,14 @@ pub fn start_lan_host(
         let waker_a = waker.clone();
         std::thread::spawn(move || {
             for incoming in listener.incoming().flatten() {
+                let _ = incoming.set_read_timeout(Some(Duration::from_secs(60)));
+                let allowed = peers_a
+                    .lock()
+                    .map(|l| l.len() < MAX_PEERS)
+                    .unwrap_or(false);
+                if !allowed {
+                    continue;
+                }
                 if let Ok(clone_for_write) = incoming.try_clone() {
                     if let Ok(mut list) = peers_a.lock() {
                         list.push(clone_for_write);
@@ -189,13 +244,16 @@ pub fn start_lan_host(
                 let key_r = room_key.clone();
                 let peers_r = Arc::clone(&peers_a);
                 std::thread::spawn(move || {
-                    let reader = BufReader::new(incoming);
-                    for line in reader.lines().map_while(Result::ok) {
+                    let mut reader = BufReader::new(incoming);
+                    let mut guard = ReplayGuard::default();
+                    while let Ok(Some(line)) = read_bounded_line(&mut reader) {
+                        if !guard.accept(&line) {
+                            continue;
+                        }
                         if let Ok(msg) = decode_frame(&line, &key_r) {
                             let _ = ev_tx_r.send(CollabEvent::Msg(msg));
                             waker_r();
-                            // Relay opaque encrypted frame to other peers.
-                            let relay = format!("{line}\n");
+                            let relay = format!("{}\n", line.trim());
                             if let Ok(mut list) = peers_r.lock() {
                                 list.retain_mut(|s| s.write_all(relay.as_bytes()).is_ok());
                             }
@@ -240,8 +298,13 @@ pub fn connect_lan_peer(
 
     let ev_tx_r = ev_tx.clone();
     std::thread::spawn(move || {
-        let reader = BufReader::new(stream);
-        for line in reader.lines().map_while(Result::ok) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+        let mut reader = BufReader::new(stream);
+        let mut guard = ReplayGuard::default();
+        while let Ok(Some(line)) = read_bounded_line(&mut reader) {
+            if !guard.accept(&line) {
+                continue;
+            }
             if let Ok(msg) = decode_frame(&line, &room_key) {
                 let _ = ev_tx_r.send(CollabEvent::Msg(msg));
                 waker();

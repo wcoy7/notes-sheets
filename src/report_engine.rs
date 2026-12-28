@@ -554,6 +554,6 @@ mod tests {
                 join_type: JoinType::Left,
             }],
         );
-        assert_eq!(sql, "SELECT * FROM orders LEFT JOIN customers ON orders.customer_id = customers.id");
+        assert_eq!(sql, r#"SELECT * FROM orders LEFT JOIN "customers" ON "orders"."customer_id" = "customers"."id""#);
     }
 }

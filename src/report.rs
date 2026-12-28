@@ -286,16 +286,21 @@ pub struct ReportJoin {
     pub join_type: JoinType,
 }
 
+fn quote_sql_ident(ident: &str) -> String {
+    let escaped = ident.replace('"', "\"\"");
+    format!("\"{escaped}\"")
+}
+
 impl ReportJoin {
     pub fn to_sql_clause(&self) -> String {
         format!(
             "{} {} ON {}.{} = {}.{}",
             self.join_type.sql_keyword(),
-            self.right_table,
-            self.left_table,
-            self.left_col,
-            self.right_table,
-            self.right_col
+            quote_sql_ident(&self.right_table),
+            quote_sql_ident(&self.left_table),
+            quote_sql_ident(&self.left_col),
+            quote_sql_ident(&self.right_table),
+            quote_sql_ident(&self.right_col)
         )
     }
 }

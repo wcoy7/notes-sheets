@@ -2,6 +2,19 @@
 
 All notable changes to Omabinder are documented in this file.
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- **Live Share (E2E Co-Editing)** (`src/collab.rs`): Distinct colored peer avatar chips in the title bar, typing indicators, Last-Write-Wins cell sync, invite links (`omabinder://join/<room>#<key>`), and direct LAN TCP host/join encrypted with ChaCha20 + HMAC-SHA256.
+- **Cloudflare Workers Free Plan Relay** (`relay/cloudflare/`, orphan `cloudflare` branch): SQLite-backed Durable Object WebSocket Hibernation blind relay.
+
+### Security
+- **Live Share hardening:** Bounded frame reads (`read_bounded_line`, 64 KiB max), `MAX_PEERS = 32` cap, 60-second socket read timeouts, and `ReplayGuard` nonce/header deduplication.
+- **PostgreSQL DSN injection fix:** Replaced string-formatted connection string in `src/datasource.rs` with `postgres::Config::new()` builder methods.
+- **SQL identifier quoting:** Added `quote_sql_ident()` to `ReportJoin::to_sql_clause()` in `src/report.rs`.
+- **Cloudflare relay hardening:** Added `OMABINDER-ENC-V1:` prefix validation, `MAX_PEERS_PER_ROOM = 64` cap, and per-socket rate limiting (30 msgs/sec).
+- **Skill install symlink guard:** `install_bundled_skill()` in `src/ai.rs` refuses to overwrite symlinks.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

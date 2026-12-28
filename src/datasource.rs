@@ -963,18 +963,19 @@ mod tests {
             ..DataSourceConfig::default_new(1, DataSourceKind::Sqlite)
         };
         let dummy = Sheet::new(1, "S", "Now");
-        let tables = list_tables(&cfg, "", &dummy).unwrap();
+        let empty_pw = String::new();
+        let tables = list_tables(&cfg, &empty_pw, &dummy).unwrap();
         assert_eq!(tables.len(), 1);
         assert_eq!(tables[0].name, "sales");
         assert_eq!(tables[0].columns, vec!["region", "amount"]);
 
-        let ds = run_query(&cfg, "", "SELECT region, amount FROM sales ORDER BY amount DESC", &dummy);
+        let ds = run_query(&cfg, &empty_pw, "SELECT region, amount FROM sales ORDER BY amount DESC", &dummy);
         assert!(ds.error.is_none());
         assert_eq!(ds.rows.len(), 2);
         assert_eq!(ds.rows[0][0], "North");
 
         // Write statement blocked
-        let blocked = run_query(&cfg, "", "DROP TABLE sales", &dummy);
+        let blocked = run_query(&cfg, &empty_pw, "DROP TABLE sales", &dummy);
         assert!(blocked.error.is_some());
 
         // Virtual sheet adapter feeds Report Writer directly

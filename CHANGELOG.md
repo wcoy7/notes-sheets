@@ -2,15 +2,19 @@
 
 All notable changes to Omabinder are documented in this file.
 
-## Unreleased
+## [0.7.0] - 2026-12-28
 
 ### Added
-- **Pure-Rust barcode & QR Code engine (`src/barcode.rs`)** with zero new dependencies:
-  - **Code 39 (3 of 9)**, **Code 128-B**, and **QR Code** (Byte mode, ECC Level L, v1–v4).
-  - **EAN-13**, **UPC-A**, **ITF-14 (Interleaved 2 of 5)**, **Codabar**, **Data Matrix**, **PDF417**, and **Aztec Code**.
-- **Report Writer:** Added `ReportControlKind::Barcode`, quick insert buttons (`+ 3of9`, `+ 128`, `+ QR`, `+ EAN-13`, `+ UPC-A`, `+ ITF-14`, `+ Codabar`, `+ DM`, `+ PDF417`, `+ Aztec`), and crisp inline `<svg>` HTML export.
-- **Spreadsheets:** Added `=BARCODE39`, `=BARCODE128`, `=QRCODE`, `=EAN13`, `=UPCA`, `=ITF14`, `=CODABAR`, `=DATAMATRIX`, `=PDF417`, and `=AZTEC` formula functions.
-- **Markdown Notes:** Added a **Barcodes** ribbon group inserting fenced Markdown blocks for all 10 formats.
+- **Kanban / Task Board document type** (`src/kanban.rs`, `src/kanban_state.rs`, `src/kanban_view.rs`) with **To Do / In Progress / Done** columns, quick-add input, move/delete controls, due dates, Markdown & PDF export, and context-aware **Board** ribbon.
+- **Cross-document `[[wiki links]]` & backlinks** (`src/links.rs`) scanning Notes, Slide Decks, Flash Cards, and Kanban boards.
+- **Native pure-Rust PDF 1.4 export** (`src/pdf.rs`) for every document type via **File → Export PDF** and `Ctrl+K` → **Export PDF**.
+- **Pure-Rust barcode & QR Code engine (`src/barcode.rs`)** supporting 10 formats across Spreadsheets, Report Writer (live preview + inline SVG HTML export), and Markdown Notes.
+- **Spell checker** (`src/spell.rs`) with Damerau-Levenshtein suggestions and optional system dictionary loading, plus `THIRD_PARTY_LICENSES.md`.
+- **Online Templates** (`src/online_templates.rs`) backed by the community `templates` branch.
+- **AI Agents, Skills & MCP** (`src/ai.rs`, `skills/omabinder/SKILL.md`) with cross-platform CLI agent discovery, one-click skill installer, `--list`/`--agents`/`--install-skill`, and stdio JSON-RPC 2.0 MCP server (`--mcp`).
+- **UDM (Unified Data Model / ER Diagram)** (`src/udm.rs`, `src/udm_state.rs`, `src/udm_view.rs`) with SQLite, any-dialect SQL DDL, and CSV scanners plus SVG & Mermaid export.
+- **Global search, About dialog, full binder JSON backup/restore, and native OS paths** (Linux/macOS/Windows).
+- **Flash Cards upgrades** (reorder, `Got It`/`Again` mastery scoring, CSV/TSV import & export), **Slide Deck HTML slideshow export & presenter notes**, and **Markdown Notes HTML export, tables, & checklists**.
 
 ## [0.6.0] - 2026-12-28
 

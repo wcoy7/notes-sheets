@@ -17,6 +17,8 @@ mod deck_view;
 mod cards_view;
 #[path = "udm_view.rs"]
 mod udm_view;
+#[path = "kanban_view.rs"]
+mod kanban_view;
 
 use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
@@ -226,7 +228,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let deck_active = s.active_is_deck();
     let cards_active = s.active_is_cards();
     let udm_active = s.active_is_udm();
-    root = root.child(if udm_active {
+    let kanban_active = s.active_is_kanban();
+    root = root.child(if kanban_active {
+        kanban_view::kanban_pane(s)
+    } else if udm_active {
         udm_view::udm_pane(s)
     } else if cards_active {
         cards_view::cards_pane(s)
@@ -902,7 +907,9 @@ fn qat_bar(s: &AppState) -> El {
 
 fn ribbon_tab_bar(s: &AppState) -> El {
     let mut tabs = row().gap(2.0).items_end().h_full();
-    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_udm() {
+    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_kanban() {
+        Some(&[("file", "File"), ("home", "Board"), ("export", "Export")])
+    } else if s.active_is_udm() {
         Some(&[("file", "File"), ("home", "Model"), ("scan", "Scan"), ("export", "Export")])
     } else if s.active_is_cards() {
         Some(&[("file", "File"), ("home", "Cards"), ("study", "Study"), ("view", "View")])
@@ -1672,6 +1679,10 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                         .child(
                             ribbon_small_btn("rb-file-restore", &icons::UPLOAD, "Restore Binder", false)
                                 .on_press(|s: &mut AppState| s.restore_binder())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-file-pdf", &icons::PRINT, "Export PDF", false)
+                                .on_press(|s: &mut AppState| s.export_active_pdf())
                         )
                 ),
         ),
@@ -5004,6 +5015,7 @@ fn file_new_modal(s: &AppState) -> El {
         (NewItemKind::Deck, "Slides", &icons::SLIDES),
         (NewItemKind::Cards, "Cards", &icons::COPY),
         (NewItemKind::Udm, "UDM", &icons::ALL_SHEETS),
+        (NewItemKind::Kanban, "Board", &icons::SIDEBAR),
     ];
     let mut type_row = row().grow(1.0).gap(6.0);
     for (kind, label, ic) in type_options {
@@ -5037,11 +5049,12 @@ fn file_new_modal(s: &AppState) -> El {
         NewItemKind::Deck => "Untitled Presentation",
         NewItemKind::Cards => "Untitled Flash Cards",
         NewItemKind::Udm => "Untitled UDM",
+        NewItemKind::Kanban => "Untitled Kanban",
     };
 
     let card = col()
         .key("file-new-modal")
-        .w(610.0)
+        .w(660.0)
         .padding(20.0)
         .gap(14.0)
         .radius(14.0)

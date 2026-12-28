@@ -231,6 +231,7 @@ pub enum CommandId {
     SpellCheck,
     OnlineTemplates,
     AiInstallSkill,
+    ExportPdf,
     CycleTheme,
     ThemeSage,
     ThemeBlue,
@@ -353,6 +354,7 @@ impl CommandId {
         CommandId::SpellCheck,
         CommandId::OnlineTemplates,
         CommandId::AiInstallSkill,
+        CommandId::ExportPdf,
         CommandId::CycleTheme,
         CommandId::ThemeSage,
         CommandId::ThemeBlue,
@@ -475,6 +477,7 @@ impl CommandId {
             CommandId::SpellCheck => "Spell Check",
             CommandId::OnlineTemplates => "Online Templates",
             CommandId::AiInstallSkill => "Install AI Skill",
+            CommandId::ExportPdf => "Export PDF",
             CommandId::CycleTheme => "Cycle Theme Skin",
             CommandId::ThemeSage => "Theme: Sage",
             CommandId::ThemeBlue => "Theme: Classic Blue",
@@ -598,6 +601,7 @@ impl CommandId {
             CommandId::SpellCheck => "Check spelling in the active note, slide deck, flash cards, or sheet",
             CommandId::OnlineTemplates => "Browse and install community templates from GitHub",
             CommandId::AiInstallSkill => "Install the bundled Omabinder SKILL.md into ~/.agents/skills/omabinder/",
+            CommandId::ExportPdf => "Export the active note, sheet, deck, cards, kanban, or UDM to a PDF file",
             CommandId::CycleTheme => "Switch to the next app color skin",
             CommandId::ThemeSage => "Apply the default Sage green skin",
             CommandId::ThemeBlue => "Apply the classic Office Blue skin",
@@ -742,6 +746,7 @@ impl CommandId {
             CommandId::SpellCheck => "Spell",
             CommandId::OnlineTemplates => "Online Tpls",
             CommandId::AiInstallSkill => "AI Skill",
+            CommandId::ExportPdf => "PDF",
             CommandId::CycleTheme => "Theme",
             CommandId::ThemeSage => "Sage",
             CommandId::ThemeBlue => "Blue",
@@ -894,6 +899,7 @@ impl CommandId {
             | CommandId::SpellCheck
             | CommandId::OnlineTemplates
             | CommandId::AiInstallSkill
+            | CommandId::ExportPdf
             | CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue
@@ -1035,6 +1041,7 @@ impl CommandId {
             CommandId::SpellCheck => &icons::DOC_TEXT,
             CommandId::OnlineTemplates => &icons::TEMPLATES,
             CommandId::AiInstallSkill => &icons::HELP_CIRCLE,
+            CommandId::ExportPdf => &icons::PRINT,
             CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue

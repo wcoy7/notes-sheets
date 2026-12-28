@@ -229,6 +229,7 @@ pub enum NewItemKind {
     Deck,
     Cards,
     Udm,
+    Kanban,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,6 +304,7 @@ pub struct AppState {
     pub ai_selected_agent: Option<String>,
     pub ai_prompt_edit: TextEdit,
     pub ai_last_response: String,
+    pub kanban_new_card: TextEdit,
     pub ribbon_mode: RibbonMode,
     pub ribbon_tab: RibbonTab,
     pub active_tab_id: String,
@@ -495,6 +497,7 @@ impl Default for AppState {
             ai_selected_agent: None,
             ai_prompt_edit: TextEdit::new(""),
             ai_last_response: String::new(),
+            kanban_new_card: TextEdit::new(""),
             ribbon_mode: prefs.ribbon_mode,
             ribbon_tab: prefs.ribbon_tab,
             active_tab_id: prefs.active_tab_id,
@@ -652,6 +655,7 @@ impl AppState {
             ai_selected_agent: None,
             ai_prompt_edit: TextEdit::new(""),
             ai_last_response: String::new(),
+            kanban_new_card: TextEdit::new(""),
             ribbon_mode: RibbonMode::Full,
             ribbon_tab: RibbonTab::Home,
             active_tab_id: "home".into(),
@@ -1328,6 +1332,7 @@ impl AppState {
                 self.refresh_online_templates();
             }
             CommandId::AiInstallSkill => self.ai_install_skill(),
+            CommandId::ExportPdf => self.export_active_pdf(),
             CommandId::CycleTheme => self.cycle_theme_skin(),
             CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
             CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
@@ -3935,7 +3940,7 @@ impl AppState {
         match kind {
             NewItemKind::Sheet => {
                 self.push_undo();
-                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards() && !s.is_udm()).count() + 1;
+                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards() && !s.is_udm() && !s.is_kanban()).count() + 1;
                 let title = if raw_name.is_empty() {
                     format!("Untitled Sheet {n}")
                 } else {
@@ -3953,6 +3958,27 @@ impl AppState {
                 self.group_by_col_2 = None;
                 self.collapsed_groups.clear();
                 self.row_page = 0;
+                self.sync_editors_from_active();
+                self.persist();
+            }
+            NewItemKind::Kanban => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_kanban()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 {
+                        "Untitled Kanban".to_string()
+                    } else {
+                        format!("Untitled Kanban {n}")
+                    }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.kanban = Some(crate::kanban::KanbanBoard::new());
+                    sheet.cells.clear();
+                }
+                self.active_tab_id = "home".into();
                 self.sync_editors_from_active();
                 self.persist();
             }

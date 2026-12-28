@@ -356,6 +356,9 @@ pub struct Sheet {
     /// `Some` when this item is a UDM / ER diagram instead of a spreadsheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub udm: Option<crate::udm::UdmDiagram>,
+    /// `Some` when this item is a Kanban / task board instead of a spreadsheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kanban: Option<crate::kanban::KanbanBoard>,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
 }
@@ -451,6 +454,7 @@ impl Sheet {
             deck: None,
             cards: None,
             udm: None,
+            kanban: None,
             values: HashMap::new(),
         };
         sheet.recalc();
@@ -602,6 +606,10 @@ impl Sheet {
         self.udm.is_some()
     }
 
+    pub fn is_kanban(&self) -> bool {
+        self.kanban.is_some()
+    }
+
     pub fn preview_text(&self) -> String {
         if let Some(note) = &self.note {
             return note.preview();
@@ -614,6 +622,9 @@ impl Sheet {
         }
         if let Some(udm) = &self.udm {
             return udm.preview_text();
+        }
+        if let Some(kb) = &self.kanban {
+            return kb.preview_text();
         }
         let mut parts = Vec::new();
         for r in 1..self.row_count.min(6) {
@@ -660,6 +671,9 @@ impl Sheet {
         }
         if let Some(udm) = &self.udm {
             return udm.matches_search(&q);
+        }
+        if let Some(kb) = &self.kanban {
+            return kb.matches_search(&q);
         }
         for (pos, cell) in &self.cells {
             if cell.raw.to_lowercase().contains(&q) {

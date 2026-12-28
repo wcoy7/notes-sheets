@@ -615,6 +615,97 @@ impl AppState {
         self.status_toast = Some(format!("Inserted {} Markdown block", kind.label()));
     }
 
+    pub fn note_insert_snippet(&mut self, snippet: &str, label: &str, tx: &mut Tx) {
+        if let Some(src) = &mut self.note.source {
+            src.text.push_str(snippet);
+            self.note_changed();
+            tx.focus("note-source", false);
+        } else {
+            self.note.sync_fonts();
+            self.note.edit.text.push_str(snippet);
+            self.note.edit.set_block(Block::Paragraph);
+            self.note_changed();
+            Self::note_refocus(tx);
+        }
+        self.status_toast = Some(format!("Inserted {label}"));
+    }
+
+    pub fn note_export_html(&mut self) {
+        self.note_commit();
+        let sheet = self.workbook.active();
+        let Some(note) = sheet.note.as_ref() else { return };
+        let title = sheet.title.clone();
+        let md = note.markdown.clone();
+        let esc = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        let mut body = String::new();
+        let mut lines = md.lines();
+        while let Some(line) = lines.next() {
+            if let Some(fence) = line.trim().strip_prefix("```") {
+                let tag = fence.trim().to_ascii_lowercase();
+                let mut block = Vec::new();
+                for next in lines.by_ref() {
+                    if next.trim() == "```" {
+                        break;
+                    }
+                    block.push(next);
+                }
+                let content = block.join("\n");
+                let bc_kind = match tag.as_str() {
+                    "barcode-39" => Some(crate::barcode::BarcodeKind::Code39),
+                    "barcode-128" => Some(crate::barcode::BarcodeKind::Code128),
+                    "qr" => Some(crate::barcode::BarcodeKind::QrCode),
+                    "ean-13" => Some(crate::barcode::BarcodeKind::Ean13),
+                    "upc-a" => Some(crate::barcode::BarcodeKind::UpcA),
+                    "itf-14" => Some(crate::barcode::BarcodeKind::Itf14),
+                    "codabar" => Some(crate::barcode::BarcodeKind::Codabar),
+                    "datamatrix" => Some(crate::barcode::BarcodeKind::DataMatrix),
+                    "pdf417" => Some(crate::barcode::BarcodeKind::Pdf417),
+                    "aztec" => Some(crate::barcode::BarcodeKind::Aztec),
+                    _ => None,
+                };
+                if let Some(kind) = bc_kind {
+                    let size = if matches!(kind, crate::barcode::BarcodeKind::QrCode | crate::barcode::BarcodeKind::DataMatrix | crate::barcode::BarcodeKind::Aztec) { 128 } else { 48 };
+                    let svg = crate::barcode::barcode_svg(kind, content.trim(), size)
+                        .unwrap_or_else(|e| format!(r#"<p style="color:#b00">{}</p>"#, esc(&e)));
+                    body.push_str(&format!(r#"<div class="bc">{svg}</div>"#));
+                } else {
+                    body.push_str(&format!("<pre><code>{}</code></pre>", esc(&content)));
+                }
+            } else if let Some(h) = line.strip_prefix("### ") {
+                body.push_str(&format!("<h3>{}</h3>", esc(h)));
+            } else if let Some(h) = line.strip_prefix("## ") {
+                body.push_str(&format!("<h2>{}</h2>", esc(h)));
+            } else if let Some(h) = line.strip_prefix("# ") {
+                body.push_str(&format!("<h1>{}</h1>", esc(h)));
+            } else if let Some(t) = line.strip_prefix("- [x] ").or_else(|| line.strip_prefix("- [X] ")) {
+                body.push_str(&format!(r#"<p><input type="checkbox" checked disabled> {}</p>"#, esc(t)));
+            } else if let Some(t) = line.strip_prefix("- [ ] ") {
+                body.push_str(&format!(r#"<p><input type="checkbox" disabled> {}</p>"#, esc(t)));
+            } else if !line.trim().is_empty() {
+                body.push_str(&format!("<p>{}</p>", esc(line)));
+            }
+        }
+        let html = format!(
+            r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{}</title><style>body{{max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#18201b}}pre{{background:#f2f5f3;padding:12px;border-radius:8px;overflow:auto}}.bc{{margin:14px 0;padding:10px;border:1px solid #d5ddd8;border-radius:8px;display:inline-block;background:#fff}}</style></head><body><h1>{}</h1>{body}</body></html>"#,
+            esc(&title),
+            esc(&title)
+        );
+        let fname = format!("{}.html", title.replace(' ', "-").to_lowercase());
+        let Ok(Some(dir)) = crate::platform::pick_folder("Export Note HTML to folder") else {
+            return;
+        };
+        let path = dir.join(fname);
+        match std::fs::write(&path, html) {
+            Ok(()) => self.status_toast = Some(format!("Exported note HTML to {}", path.display())),
+            Err(e) => self.status_toast = Some(format!("Export failed: {e}")),
+        }
+    }
+
     pub fn note_word_count(&self) -> (usize, usize) {
         let t = &self.note.edit.text;
         let words = t.split_whitespace().filter(|w| *w != IMG_LABEL).count();

@@ -395,6 +395,10 @@ fn deck_ribbon(s: &AppState) -> El {
                         .on_press(|s: &mut AppState| s.deck_toggle_notes()),
                 )
                 .child(
+                    ribbon_large_btn("rb-deck-export", &icons::DOWNLOAD, "Export HTML", false)
+                        .on_press(|s: &mut AppState| s.deck_export_html()),
+                )
+                .child(
                     ribbon_large_btn("rb-deck-present", &icons::PLAY, "Full Screen", false)
                         .on_press(|s: &mut AppState| s.deck_start_present()),
                 ),
@@ -477,15 +481,26 @@ pub(super) fn deck_present_overlay(s: &AppState) -> El {
                 .child(body_view),
         )
         .child(
-            row()
+            col()
                 .w_full()
-                .items_center()
-                .justify_between()
+                .gap(10.0)
+                .child(if s.deck.show_notes && !slide.notes.trim().is_empty() {
+                    text(format!("Notes: {}", slide.notes.trim()))
+                        .font(ui_style(12.5, 400.0, false, false))
+                        .color(slide_body)
+                } else {
+                    el()
+                })
                 .child(
-                    text(format!("{} / {}", idx + 1, total))
-                        .font(ui_style(13.0, 500.0, false, true))
-                        .color(slide_body),
-                )
+                    row()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text(format!("{} / {}", idx + 1, total))
+                                .font(ui_style(13.0, 500.0, false, true))
+                                .color(slide_body),
+                        )
                 .child(
                     row()
                         .gap(8.0)
@@ -536,6 +551,7 @@ pub(super) fn deck_present_overlay(s: &AppState) -> El {
                                         .color(slide_title),
                                 ),
                         ),
+                ),
                 ),
         )
 }

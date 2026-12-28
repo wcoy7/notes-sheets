@@ -15,6 +15,8 @@ pub struct CardsSession {
     pub showing_back: bool,
     pub study_order: Vec<usize>,
     pub study_pos: usize,
+    pub got_it: u32,
+    pub again: u32,
     pub dirty_since: Option<Instant>,
 }
 
@@ -29,6 +31,8 @@ impl Default for CardsSession {
             showing_back: false,
             study_order: Vec::new(),
             study_pos: 0,
+            got_it: 0,
+            again: 0,
             dirty_since: None,
         }
     }
@@ -163,8 +167,60 @@ impl AppState {
                 self.cards.study_order = (0..deck.cards.len()).collect();
             }
             self.cards.study_pos = 0;
+            self.cards.got_it = 0;
+            self.cards.again = 0;
             self.cards.studying = true;
             self.cards.showing_back = false;
+        }
+    }
+
+    pub fn cards_move(&mut self, delta: isize) {
+        self.cards_commit();
+        if let Some(deck) = self.workbook.active_mut().cards.as_mut() {
+            deck.move_active(delta);
+        }
+        self.cards_reload();
+        self.persist();
+    }
+
+    pub fn cards_mark_result(&mut self, got_it: bool) {
+        if got_it {
+            self.cards.got_it += 1;
+        } else {
+            self.cards.again += 1;
+        }
+        self.cards_next();
+    }
+
+    pub fn cards_export_csv(&mut self) {
+        self.cards_commit();
+        let Some(deck) = self.workbook.active().cards.as_ref() else { return };
+        let csv = deck.to_csv();
+        let title = self.workbook.active().title.replace(' ', "-").to_lowercase();
+        let Ok(Some(dir)) = crate::platform::pick_folder("Export Flash Cards CSV to folder") else {
+            return;
+        };
+        let path = dir.join(format!("{title}.csv"));
+        match std::fs::write(&path, csv) {
+            Ok(()) => self.status_toast = Some(format!("Exported cards to {}", path.display())),
+            Err(e) => self.status_toast = Some(format!("Export failed: {e}")),
+        }
+    }
+
+    pub fn cards_import_csv(&mut self) {
+        let Ok(Some(path)) = crate::platform::pick_file("Import Flash Cards CSV / TSV", &[("CSV / TSV", &["csv", "tsv", "txt"])]) else {
+            return;
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            self.status_toast = Some("Could not read CSV file".into());
+            return;
+        };
+        if let Some(deck) = self.workbook.active_mut().cards.as_mut() {
+            let added = deck.from_csv(&text);
+            self.cards.study_order = (0..deck.cards.len()).collect();
+            self.cards_reload();
+            self.persist();
+            self.status_toast = Some(format!("Imported {added} cards"));
         }
     }
 

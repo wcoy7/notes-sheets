@@ -39,14 +39,40 @@ pub fn state_home() -> Option<PathBuf> {
     xdg_dir("XDG_STATE_HOME", ".local/state")
 }
 
-/// Where settings live: `$XDG_CONFIG_HOME/omabinder`.
+/// Where settings live: OS-native config directory for Omabinder.
 pub fn app_config_dir() -> Option<PathBuf> {
-    Some(config_home()?.join("omabinder"))
+    #[cfg(target_os = "macos")]
+    {
+        return Some(home_dir()?.join("Library/Application Support/omabinder"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(app_data) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(app_data).join("omabinder"));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Some(config_home()?.join("omabinder"))
+    }
 }
 
-/// Where the workbook and sync state live: `$XDG_DATA_HOME/omabinder`.
+/// Where the workbook and sync state live: OS-native data directory for Omabinder.
 pub fn app_data_dir() -> Option<PathBuf> {
-    Some(data_home()?.join("omabinder"))
+    #[cfg(target_os = "macos")]
+    {
+        return Some(home_dir()?.join("Library/Application Support/omabinder"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(local_data).join("omabinder"));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Some(data_home()?.join("omabinder"))
+    }
 }
 
 /// The user's Downloads folder per `~/.config/user-dirs.dirs`, falling back to `~/Downloads`.

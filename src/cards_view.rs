@@ -38,10 +38,12 @@ pub(super) fn cards_pane(s: &AppState) -> El {
 
     let status_text = if s.cards.studying {
         format!(
-            "Study Mode  ·  Card {} of {}  ·  {}",
+            "Study Mode  ·  Card {} of {}  ·  {}  ·  Got it: {}  ·  Again: {}",
             s.cards.study_pos + 1,
             total,
-            if s.cards.showing_back { "Back" } else { "Front" }
+            if s.cards.showing_back { "Back" } else { "Front" },
+            s.cards.got_it,
+            s.cards.again
         )
     } else {
         format!("Editing Card {} of {}  ·  {} total", active_idx + 1, total, total)
@@ -375,6 +377,32 @@ fn study_stage(s: &AppState, deck: &crate::cards::FlashCardDeck) -> El {
                 )
                 .child(
                     el()
+                        .key("study-again")
+                        .h(32.0)
+                        .px(12.0)
+                        .center()
+                        .radius(7.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.cards_mark_result(false))
+                        .child(text("Again").font(ui_style(12.2, 600.0, false, false)).color(c_text_primary())),
+                )
+                .child(
+                    el()
+                        .key("study-got-it")
+                        .h(32.0)
+                        .px(12.0)
+                        .center()
+                        .radius(7.0)
+                        .fill(c_accent_pill())
+                        .border(1.0, c_accent())
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.cards_mark_result(true))
+                        .child(text("Got It").font(ui_style(12.2, 650.0, false, false)).color(c_accent_text())),
+                )
+                .child(
+                    el()
                         .key("study-shuffle")
                         .h(32.0)
                         .px(14.0)
@@ -421,6 +449,31 @@ fn cards_ribbon(s: &AppState) -> El {
                             ribbon_small_btn("rb-cards-del", &icons::TRASH, "Delete", false)
                                 .on_press(|s: &mut AppState| s.cards_delete()),
                         ),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-cards-up", &icons::CHEVRON_UP, "Move Up", false)
+                                .on_press(|s: &mut AppState| s.cards_move(-1)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-cards-down", &icons::CHEVRON_DOWN, "Move Down", false)
+                                .on_press(|s: &mut AppState| s.cards_move(1)),
+                        ),
+                ),
+        ))
+        .child(ribbon_group(
+            "Import / Export",
+            col()
+                .gap(3.0)
+                .child(
+                    ribbon_small_btn("rb-cards-import", &icons::UPLOAD, "Import CSV", false)
+                        .on_press(|s: &mut AppState| s.cards_import_csv()),
+                )
+                .child(
+                    ribbon_small_btn("rb-cards-export", &icons::DOWNLOAD, "Export CSV", false)
+                        .on_press(|s: &mut AppState| s.cards_export_csv()),
                 ),
         ))
         .child(ribbon_group(

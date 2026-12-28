@@ -278,6 +278,7 @@ pub struct AppState {
     pub file_new_name: TextEdit,
     pub file_new_kind: NewItemKind,
     pub file_new_folder: Option<u64>,
+    pub show_about_modal: bool,
     pub show_templates_modal: bool,
     pub show_charts: bool,
     pub editing_template_id: Option<u64>,
@@ -462,6 +463,7 @@ impl Default for AppState {
             file_new_name: TextEdit::new(""),
             file_new_kind: NewItemKind::Sheet,
             file_new_folder: None,
+            show_about_modal: false,
             show_templates_modal: false,
             show_charts: false,
             editing_template_id: None,
@@ -611,6 +613,7 @@ impl AppState {
             file_new_name: TextEdit::new(""),
             file_new_kind: NewItemKind::Sheet,
             file_new_folder: None,
+            show_about_modal: false,
             show_templates_modal: false,
             show_charts: false,
             editing_template_id: None,
@@ -1294,6 +1297,9 @@ impl AppState {
                 self.open_backstage(BackstageSection::Options);
                 self.check_for_updates();
             }
+            CommandId::About => self.open_about_modal(),
+            CommandId::BackupBinder => self.backup_binder(),
+            CommandId::RestoreBinder => self.restore_binder(),
             CommandId::CycleTheme => self.cycle_theme_skin(),
             CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
             CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
@@ -3617,6 +3623,58 @@ impl AppState {
 
     pub fn close_file_new_modal(&mut self) {
         self.show_file_new_modal = false;
+    }
+
+    pub fn open_about_modal(&mut self) {
+        self.popover = PopoverKind::None;
+        self.show_about_modal = true;
+    }
+
+    pub fn close_about_modal(&mut self) {
+        self.show_about_modal = false;
+    }
+
+    pub fn backup_binder(&mut self) {
+        self.note_commit();
+        self.deck_commit();
+        self.cards_commit();
+        let Ok(json) = serde_json::to_string_pretty(&self.workbook) else {
+            self.status_toast = Some("Could not serialize binder backup".into());
+            return;
+        };
+        let default_name = "omabinder-backup.json";
+        let Ok(Some(dir)) = crate::platform::pick_folder("Backup Omabinder Binder to folder") else {
+            return;
+        };
+        let path = dir.join(default_name);
+        match std::fs::write(&path, json) {
+            Ok(()) => self.status_toast = Some(format!("Saved binder backup to {}", path.display())),
+            Err(e) => self.status_toast = Some(format!("Backup failed: {e}")),
+        }
+    }
+
+    pub fn restore_binder(&mut self) {
+        let Ok(Some(path)) = crate::platform::pick_file("Restore Omabinder Binder", &[("Omabinder Backup", &["json"])]) else {
+            return;
+        };
+        let Ok(data) = std::fs::read_to_string(&path) else {
+            self.status_toast = Some("Could not read backup file".into());
+            return;
+        };
+        match serde_json::from_str::<Workbook>(&data) {
+            Ok(wb) if !wb.sheets.is_empty() => {
+                self.push_undo();
+                self.workbook = wb;
+                self.sync_editors_from_active();
+                self.note_reload();
+                self.deck_reload();
+                self.cards_reload();
+                self.persist();
+                self.status_toast = Some(format!("Restored {} items from backup", self.workbook.sheets.len()));
+            }
+            Ok(_) => self.status_toast = Some("Backup contains no items".into()),
+            Err(e) => self.status_toast = Some(format!("Invalid backup file: {e}")),
+        }
     }
 
     pub fn confirm_file_new(&mut self) {

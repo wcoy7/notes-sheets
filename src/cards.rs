@@ -80,11 +80,63 @@ impl FlashCardDeck {
         if self.cards.len() <= 1 {
             return false;
         }
-        self.cards.remove(self.active_card);
+        self.cards.remove(self.active_slide_fix());
         if self.active_card >= self.cards.len() {
             self.active_card = self.cards.len() - 1;
         }
         true
+    }
+
+    fn active_slide_fix(&self) -> usize {
+        self.active_card.min(self.cards.len().saturating_sub(1))
+    }
+
+    pub fn move_active(&mut self, delta: isize) -> bool {
+        let target = self.active_card as isize + delta;
+        if target < 0 || target >= self.cards.len() as isize {
+            return false;
+        }
+        let target = target as usize;
+        self.cards.swap(self.active_card, target);
+        self.active_card = target;
+        true
+    }
+
+    pub fn to_csv(&self) -> String {
+        let esc = |s: &str| {
+            if s.contains(',') || s.contains('"') || s.contains('\n') {
+                format!("\"{}\"", s.replace('"', "\"\""))
+            } else {
+                s.to_string()
+            }
+        };
+        let mut out = String::from("front,back\n");
+        for c in &self.cards {
+            out.push_str(&format!("{},{}\n", esc(&c.front), esc(&c.back)));
+        }
+        out
+    }
+
+    pub fn from_csv(&mut self, text: &str) -> usize {
+        let mut added = 0usize;
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if idx == 0 && trimmed.to_ascii_lowercase() == "front,back" {
+                continue;
+            }
+            let sep = if trimmed.contains('\t') { '\t' } else { ',' };
+            if let Some((front, back)) = trimmed.split_once(sep) {
+                let id = self.next_card_id.max(1);
+                self.next_card_id = id + 1;
+                let unquote = |v: &str| v.trim().trim_matches('"').replace("\"\"", "\"");
+                self.cards.push(FlashCard::new(id, unquote(front), unquote(back)));
+                added += 1;
+            }
+        }
+        added
     }
 
     pub fn shuffle_order(&self) -> Vec<usize> {
@@ -155,5 +207,17 @@ mod tests {
         let json = serde_json::to_string(&deck).unwrap();
         let back: FlashCardDeck = serde_json::from_str(&json).unwrap();
         assert_eq!(back.cards, deck.cards);
+    }
+
+    #[test]
+    fn reorders_and_round_trips_csv() {
+        let mut deck = FlashCardDeck::new();
+        assert!(deck.move_active(1));
+        assert_eq!(deck.active_card, 1);
+        let csv = deck.to_csv();
+        assert!(csv.starts_with("front,back\n"));
+        let added = deck.from_csv("front,back\nQ1,A1\nQ2\tA2\n");
+        assert_eq!(added, 2);
+        assert_eq!(deck.cards.len(), 4);
     }
 }

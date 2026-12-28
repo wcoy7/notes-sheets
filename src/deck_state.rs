@@ -186,4 +186,41 @@ impl AppState {
         }
         self.deck_reload();
     }
+
+    pub fn deck_export_html(&mut self) {
+        self.deck_commit();
+        let Some(deck) = self.workbook.active().deck.as_ref() else { return };
+        let title = self.workbook.active().title.clone();
+        let (bg, fg, body, accent) = deck.theme.palette();
+        let esc = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        let mut slides_html = String::new();
+        for (i, sl) in deck.slides.iter().enumerate() {
+            let active = if i == 0 { " active" } else { "" };
+            slides_html.push_str(&format!(
+                r#"<section class="slide{active}"><div class="bar"></div><h1>{}</h1><pre class="body">{}</pre><footer>{} / {}</footer></section>"#,
+                esc(&sl.title),
+                esc(&sl.body),
+                i + 1,
+                deck.slides.len()
+            ));
+        }
+        let html = format!(
+            r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{}</title><style>body{{margin:0;background:#{bg:06x};color:#{fg:06x};font-family:system-ui,sans-serif}}.slide{{display:none;min-height:100vh;padding:8vh 9vw;box-sizing:border-box;flex-direction:column;justify-content:center;gap:24px}}.slide.active{{display:flex}}.bar{{width:72px;height:5px;border-radius:3px;background:#{accent:06x}}}h1{{margin:0;font-size:clamp(2rem,5vw,3.5rem)}}.body{{margin:0;white-space:pre-wrap;font-family:inherit;font-size:clamp(1.1rem,2.4vw,1.6rem);color:#{body:06x};line-height:1.6}}footer{{position:fixed;right:24px;bottom:20px;color:#{body:06x};font-size:14px}}</style></head><body>{slides_html}<script>const s=[...document.querySelectorAll('.slide')];let i=0;const show=n=>{{s[i].classList.remove('active');i=(n+s.length)%s.length;s[i].classList.add('active')}};addEventListener('keydown',e=>{{if(e.key==='ArrowRight'||e.key===' ')show(i+1);if(e.key==='ArrowLeft')show(i-1)}});addEventListener('click',()=>show(i+1));</script></body></html>"#,
+            esc(&title)
+        );
+        let fname = format!("{}.html", title.replace(' ', "-").to_lowercase());
+        let Ok(Some(dir)) = crate::platform::pick_folder("Export Presentation HTML to folder") else {
+            return;
+        };
+        let path = dir.join(fname);
+        match std::fs::write(&path, html) {
+            Ok(()) => self.status_toast = Some(format!("Exported slideshow to {}", path.display())),
+            Err(e) => self.status_toast = Some(format!("Export failed: {e}")),
+        }
+    }
 }

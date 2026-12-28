@@ -256,6 +256,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         root = root.child(popover_overlay(s));
     }
 
+    if s.show_about_modal {
+        root = root.child(about_modal(s));
+    }
+
     if s.show_file_new_modal {
         root = root.child(file_new_modal(s));
     }
@@ -1650,6 +1654,18 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                 .child(
                     ribbon_large_btn("rb-file-csv", &icons::DOWNLOAD, "Export CSV", false)
                         .on_press(|s: &mut AppState| s.export_active_csv())
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-file-backup", &icons::SAVE, "Backup Binder", false)
+                                .on_press(|s: &mut AppState| s.backup_binder())
+                        )
+                        .child(
+                            ribbon_small_btn("rb-file-restore", &icons::UPLOAD, "Restore Binder", false)
+                                .on_press(|s: &mut AppState| s.restore_binder())
+                        )
                 ),
         ),
         "file-sync" => ribbon_group(
@@ -1675,6 +1691,10 @@ fn render_builtin_ribbon_group(s: &AppState, key: &str) -> El {
                         .child(
                             ribbon_small_btn("rb-file-options", &icons::PALETTE, "Options & Updates", false)
                                 .on_press(|s: &mut AppState| s.open_backstage(BackstageSection::Options))
+                        )
+                        .child(
+                            ribbon_small_btn("rb-file-about", &icons::HELP_CIRCLE, "About", false)
+                                .on_press(|s: &mut AppState| s.open_about_modal())
                         )
                 ),
         ),
@@ -5155,6 +5175,134 @@ fn file_new_modal(s: &AppState) -> El {
         .center()
         .fill(Color::srgba_u8(0, 0, 0, 0x38))
         .on_press(|s: &mut AppState| s.close_file_new_modal())
+        .child(card)
+}
+
+fn about_modal(s: &AppState) -> El {
+    let total = s.workbook.sheets.len();
+    let notes = s.workbook.sheets.iter().filter(|sh| sh.is_note()).count();
+    let decks = s.workbook.sheets.iter().filter(|sh| sh.is_deck()).count();
+    let cards = s.workbook.sheets.iter().filter(|sh| sh.is_cards()).count();
+    let sheets = total.saturating_sub(notes + decks + cards);
+    let folders = s.workbook.folders.len();
+
+    let card = col()
+        .key("about-modal")
+        .w(420.0)
+        .padding(24.0)
+        .gap(14.0)
+        .radius(14.0)
+        .fill(c_canvas_bg())
+        .border(1.0, c_popover_border())
+        .on_press(|_s: &mut AppState| {})
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    col()
+                        .gap(2.0)
+                        .child(
+                            text("Omabinder")
+                                .font(ui_style(20.0, 750.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(
+                            text(format!("Version v{}  ·  MIT License", crate::updater::CURRENT_VERSION))
+                                .font(ui_style(12.0, 500.0, false, true))
+                                .color(c_text_muted()),
+                        ),
+                )
+                .child(
+                    el()
+                        .key("about-close")
+                        .size(26.0, 26.0)
+                        .center()
+                        .radius(6.0)
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.close_about_modal())
+                        .child(icon(&icons::CLOSE, 13.0).color(c_text_secondary())),
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .padding(12.0)
+                .gap(4.0)
+                .radius(8.0)
+                .fill(c_ribbon_bg())
+                .border(1.0, c_border())
+                .child(
+                    text("Binder Summary")
+                        .font(ui_style(11.6, 650.0, false, false))
+                        .color(c_text_primary()),
+                )
+                .child(
+                    text(format!(
+                        "{sheets} sheets  ·  {notes} notes  ·  {decks} decks  ·  {cards} card sets  ·  {folders} folders"
+                    ))
+                    .font(ui_style(11.6, 400.0, false, false))
+                    .color(c_text_muted()),
+                ),
+        )
+        .child(
+            text("https://wcoy7.github.io/omabinder/  ·  https://github.com/wcoy7/omabinder")
+                .font(ui_style(11.0, 400.0, false, true))
+                .color(c_accent_text()),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .child(
+                    el()
+                        .key("about-check-updates")
+                        .h(30.0)
+                        .px(12.0)
+                        .center()
+                        .radius(7.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| {
+                            s.close_about_modal();
+                            s.open_backstage(BackstageSection::Options);
+                            s.check_for_updates();
+                        })
+                        .child(
+                            text("Check for Updates")
+                                .font(ui_style(12.2, 500.0, false, false))
+                                .color(c_text_primary()),
+                        ),
+                )
+                .child(
+                    el()
+                        .key("about-ok")
+                        .h(30.0)
+                        .px(16.0)
+                        .center()
+                        .radius(7.0)
+                        .fill(c_accent())
+                        .hover(c_accent_text())
+                        .on_press(|s: &mut AppState| s.close_about_modal())
+                        .child(
+                            text("Close")
+                                .font(ui_style(12.2, 600.0, false, false))
+                                .color(c_canvas_bg()),
+                        ),
+                ),
+        );
+
+    el()
+        .key("about-backdrop")
+        .w_full()
+        .h_full()
+        .absolute(0.0, 0.0)
+        .center()
+        .fill(Color::srgba_u8(0, 0, 0, 0x38))
+        .on_press(|s: &mut AppState| s.close_about_modal())
         .child(card)
 }
 

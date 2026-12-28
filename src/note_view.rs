@@ -816,6 +816,30 @@ fn markdown_ribbon(s: &AppState) -> El {
                         ),
                 )
                 .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-table", &icons::COMPOSE, "Table", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_snippet(
+                                        "\n| Column A | Column B |\n| --- | --- |\n| Value 1 | Value 2 |\n",
+                                        "Markdown table",
+                                        tx,
+                                    );
+                                }),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-task", &icons::COMPOSE, "Checklist", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                                    s.note_insert_snippet(
+                                        "\n- [ ] First task\n- [ ] Second task\n",
+                                        "task checklist",
+                                        tx,
+                                    );
+                                }),
+                        ),
+                )
+                .child(
                     ribbon_large_btn("rb-md-img", &icons::UPLOAD, "Image", false)
                         .on_press(|s: &mut AppState, tx: &mut Tx| s.note_pick_image(tx)),
                 ),
@@ -844,6 +868,10 @@ fn markdown_ribbon(s: &AppState) -> El {
                         .child(
                             ribbon_small_btn("rb-md-export", &icons::DOWNLOAD, "Export .md", false)
                                 .on_press(|s: &mut AppState| s.note_export()),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-html", &icons::PRINT, "Export HTML", false)
+                                .on_press(|s: &mut AppState| s.note_export_html()),
                         ),
                 )
                 .child(

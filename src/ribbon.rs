@@ -225,6 +225,9 @@ pub enum CommandId {
     ToggleKeyTips,
     OpenBackstage,
     CheckUpdates,
+    About,
+    BackupBinder,
+    RestoreBinder,
     CycleTheme,
     ThemeSage,
     ThemeBlue,
@@ -341,6 +344,9 @@ impl CommandId {
         CommandId::ToggleKeyTips,
         CommandId::OpenBackstage,
         CommandId::CheckUpdates,
+        CommandId::About,
+        CommandId::BackupBinder,
+        CommandId::RestoreBinder,
         CommandId::CycleTheme,
         CommandId::ThemeSage,
         CommandId::ThemeBlue,
@@ -457,6 +463,9 @@ impl CommandId {
             CommandId::ToggleKeyTips => "Toggle KeyTips",
             CommandId::OpenBackstage => "File Backstage View",
             CommandId::CheckUpdates => "Check for Updates",
+            CommandId::About => "About Omabinder",
+            CommandId::BackupBinder => "Backup Binder…",
+            CommandId::RestoreBinder => "Restore Binder…",
             CommandId::CycleTheme => "Cycle Theme Skin",
             CommandId::ThemeSage => "Theme: Sage",
             CommandId::ThemeBlue => "Theme: Classic Blue",
@@ -574,6 +583,9 @@ impl CommandId {
             CommandId::ToggleKeyTips => "Show keyboard KeyTip badges on the ribbon",
             CommandId::OpenBackstage => "Open the full-pane File Backstage view",
             CommandId::CheckUpdates => "Check GitHub Releases for a newer version of Omabinder",
+            CommandId::About => "Show Omabinder version, counts, and license",
+            CommandId::BackupBinder => "Export your entire binder (all notes, sheets, slides, cards, and folders) to JSON",
+            CommandId::RestoreBinder => "Restore your binder from a backup JSON file",
             CommandId::CycleTheme => "Switch to the next app color skin",
             CommandId::ThemeSage => "Apply the default Sage green skin",
             CommandId::ThemeBlue => "Apply the classic Office Blue skin",
@@ -712,6 +724,9 @@ impl CommandId {
             CommandId::ToggleKeyTips => "KeyTips",
             CommandId::OpenBackstage => "Backstage",
             CommandId::CheckUpdates => "Updates",
+            CommandId::About => "About",
+            CommandId::BackupBinder => "Backup",
+            CommandId::RestoreBinder => "Restore",
             CommandId::CycleTheme => "Theme",
             CommandId::ThemeSage => "Sage",
             CommandId::ThemeBlue => "Blue",
@@ -858,6 +873,9 @@ impl CommandId {
             | CommandId::ToggleKeyTips
             | CommandId::OpenBackstage
             | CommandId::CheckUpdates
+            | CommandId::About
+            | CommandId::BackupBinder
+            | CommandId::RestoreBinder
             | CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue
@@ -993,6 +1011,9 @@ impl CommandId {
             CommandId::ToggleKeyTips => &icons::KEYBOARD,
             CommandId::OpenBackstage => &icons::ALL_SHEETS,
             CommandId::CheckUpdates => &icons::REFRESH,
+            CommandId::About => &icons::HELP_CIRCLE,
+            CommandId::BackupBinder => &icons::SAVE,
+            CommandId::RestoreBinder => &icons::UPLOAD,
             CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue

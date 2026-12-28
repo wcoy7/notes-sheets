@@ -547,14 +547,37 @@ fn preview_canvas(
             let mut kpis = Vec::new();
             let mut notes = Vec::new();
             let mut charts = Vec::new();
+            let mut barcodes = Vec::new();
             for ctrl in &rh.controls {
                 match &ctrl.kind {
                     ReportControlKind::SummaryBox { title, col, agg } => kpis.push((title, *col, *agg)),
                     ReportControlKind::NoteBox { title, body } => notes.push((title.clone(), vec![body.clone()])),
                     ReportControlKind::AddressBlock { title, lines } => notes.push((title.clone(), lines.clone())),
                     ReportControlKind::Chart { title, kind, label_col, value_col } => charts.push((title, *kind, *label_col, *value_col)),
+                    ReportControlKind::Barcode { label, kind, value } => barcodes.push((label.clone(), *kind, value.clone())),
                     _ => {}
                 }
+            }
+            if !barcodes.is_empty() {
+                let mut brow = row().w_full().gap(8.0);
+                for (lbl, kind, value) in barcodes {
+                    brow = brow.child(
+                        col()
+                            .padding(8.0)
+                            .gap(4.0)
+                            .radius(6.0)
+                            .fill(Color::srgb(0xFFFFFF))
+                            .border(1.0, Color::srgb(0xD5DDD8))
+                            .items_center()
+                            .child(
+                                text(format!("{lbl} ({})", kind.label()))
+                                    .font(ui_style(8.5, 650.0, false, false))
+                                    .color(Color::srgb(0x3F4A43)),
+                            )
+                            .child(barcode_preview_el(kind, &value)),
+                    );
+                }
+                paper = paper.child(brow);
             }
             if !kpis.is_empty() {
                 let mut krow = row().w_full().gap(7.0);
@@ -1641,6 +1664,83 @@ fn mode_pill(key: &'static str, label: &'static str, active: bool) -> El {
                 .font(ui_style(10.6, if active { 700.0 } else { 500.0 }, false, false))
                 .color(if active { Color::srgb(0x1F2320) } else { Color::srgb(0xFFFFFF) }),
         )
+}
+
+fn barcode_preview_el(kind: crate::barcode::BarcodeKind, value: &str) -> El {
+    let mut stripes = row().h(34.0).px(6.0).py(4.0).items_center().fill(Color::srgb(0xFFFFFF));
+    match kind {
+        crate::barcode::BarcodeKind::Code39 => {
+            if let Ok(mods) = crate::barcode::encode_code39(value) {
+                for dark in mods.into_iter().take(120) {
+                    stripes = stripes.child(el().w(1.5).h_full().fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                }
+            }
+        }
+        crate::barcode::BarcodeKind::Code128 => {
+            if let Ok(mods) = crate::barcode::encode_code128(value) {
+                for dark in mods.into_iter().take(120) {
+                    stripes = stripes.child(el().w(1.5).h_full().fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                }
+            }
+        }
+        crate::barcode::BarcodeKind::Ean13 => {
+            if let Ok((mods, _)) = crate::barcode::encode_ean13(value) {
+                for dark in mods {
+                    stripes = stripes.child(el().w(1.5).h_full().fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                }
+            }
+        }
+        crate::barcode::BarcodeKind::UpcA => {
+            if let Ok((mods, _)) = crate::barcode::encode_upca(value) {
+                for dark in mods {
+                    stripes = stripes.child(el().w(1.5).h_full().fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                }
+            }
+        }
+        crate::barcode::BarcodeKind::Itf14 => {
+            if let Ok((mods, _)) = crate::barcode::encode_itf14(value) {
+                for dark in mods.into_iter().take(120) {
+                    stripes = stripes.child(el().w(1.5).h_full().fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                }
+            }
+        }
+        crate::barcode::BarcodeKind::Codabar => {
+            if let Ok((mods, _)) = crate::barcode::encode_codabar(value) {
+                for dark in mods.into_iter().take(120) {
+                    stripes = stripes.child(el().w(1.5).h_full().fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                }
+            }
+        }
+        _ => {
+            let matrix = match kind {
+                crate::barcode::BarcodeKind::QrCode => crate::barcode::encode_qr(value).ok(),
+                crate::barcode::BarcodeKind::DataMatrix => crate::barcode::encode_datamatrix(value).ok(),
+                crate::barcode::BarcodeKind::Pdf417 => crate::barcode::encode_pdf417(value).ok(),
+                crate::barcode::BarcodeKind::Aztec => crate::barcode::encode_aztec(value).ok(),
+                _ => None,
+            };
+            if let Some(m) = matrix {
+                let mut grid = col().padding(3.0).fill(Color::srgb(0xFFFFFF));
+                for r in m.into_iter().take(25) {
+                    let mut line = row();
+                    for dark in r.into_iter().take(25) {
+                        line = line.child(el().size(2.0, 2.0).fill(if dark { Color::srgb(0x111111) } else { Color::srgb(0xFFFFFF) }));
+                    }
+                    grid = grid.child(line);
+                }
+                return col()
+                    .items_center()
+                    .gap(2.0)
+                    .child(grid)
+                    .child(text(value.to_string()).font(ui_style(8.0, 500.0, false, true)).color(Color::srgb(0x3F4A43)));
+            }
+        }
+    }
+    col()
+        .items_center()
+        .gap(2.0)
+        .child(stripes)
+        .child(text(value.to_string()).font(ui_style(8.0, 500.0, false, true)).color(Color::srgb(0x3F4A43)))
 }
 
 fn top_btn(key: &'static str, label: &str) -> El {

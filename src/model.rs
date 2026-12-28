@@ -635,6 +635,18 @@ impl Sheet {
         if let Some(note) = &self.note {
             return note.plain_text().to_lowercase().contains(&q);
         }
+        if let Some(deck) = &self.deck {
+            return deck.slides.iter().any(|sl| {
+                sl.title.to_lowercase().contains(&q)
+                    || sl.body.to_lowercase().contains(&q)
+                    || sl.notes.to_lowercase().contains(&q)
+            });
+        }
+        if let Some(cards) = &self.cards {
+            return cards.cards.iter().any(|c| {
+                c.front.to_lowercase().contains(&q) || c.back.to_lowercase().contains(&q)
+            });
+        }
         for (pos, cell) in &self.cells {
             if cell.raw.to_lowercase().contains(&q) {
                 return true;

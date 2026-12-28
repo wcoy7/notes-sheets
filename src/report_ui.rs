@@ -548,6 +548,8 @@ fn preview_canvas(
             let mut notes = Vec::new();
             let mut charts = Vec::new();
             let mut barcodes = Vec::new();
+            let mut crosstabs = Vec::new();
+            let mut subreports = Vec::new();
             for ctrl in &rh.controls {
                 match &ctrl.kind {
                     ReportControlKind::SummaryBox { title, col, agg } => kpis.push((title, *col, *agg)),
@@ -555,6 +557,8 @@ fn preview_canvas(
                     ReportControlKind::AddressBlock { title, lines } => notes.push((title.clone(), lines.clone())),
                     ReportControlKind::Chart { title, kind, label_col, value_col } => charts.push((title, *kind, *label_col, *value_col)),
                     ReportControlKind::Barcode { label, kind, value } => barcodes.push((label.clone(), *kind, value.clone())),
+                    ReportControlKind::CrossTab { title, row_col, col_col, value_col, agg } => crosstabs.push((title.clone(), *row_col, *col_col, *value_col, *agg)),
+                    ReportControlKind::Subreport { title, link_child_col, .. } => subreports.push((title.clone(), *link_child_col)),
                     _ => {}
                 }
             }
@@ -624,6 +628,84 @@ fn preview_canvas(
                     crow = crow.child(render_report_chart(title, kind, lc, vc, sheet, &rendered.filtered_rows, accent));
                 }
                 paper = paper.child(crow);
+            }
+            for (title, rc, cc, vc, agg) in crosstabs {
+                let ct = crate::report_engine::compute_crosstab(sheet, &rendered.filtered_rows, rc, cc, vc, agg);
+                let mut box_el = col()
+                    .w_full()
+                    .px(9.0)
+                    .py(6.0)
+                    .gap(3.0)
+                    .radius(5.0)
+                    .fill(Color::srgb(0xF8F9F8))
+                    .border(1.0, Color::srgb(0xD5DDD8))
+                    .child(text(format!("CROSS-TAB: {}", title.to_ascii_uppercase())).font(ui_style(7.8, 700.0, false, false)).color(accent));
+                let mut hdr = row().w_full().gap(4.0).child(text("").w(72.0));
+                for cl in ct.col_labels.iter().take(5) {
+                    hdr = hdr.child(text(cl.clone()).grow(1.0).font(ui_style(7.8, 700.0, false, false)).color(Color::srgb(0x2F3A34)));
+                }
+                hdr = hdr.child(text("Total").w(54.0).font(ui_style(7.8, 700.0, false, true)).color(accent));
+                box_el = box_el.child(hdr);
+                for (ri, rl) in ct.row_labels.iter().take(6).enumerate() {
+                    let mut r_el = row().w_full().gap(4.0).child(text(rl.clone()).w(72.0).font(ui_style(7.8, 600.0, false, false)).color(Color::srgb(0x1F2320)));
+                    for ci in 0..ct.col_labels.len().min(5) {
+                        r_el = r_el.child(text(format!("{:.1}", ct.matrix[ri][ci])).grow(1.0).font(ui_style(7.8, 450.0, false, true)).color(Color::srgb(0x3F4A43)));
+                    }
+                    r_el = r_el.child(text(format!("{:.1}", ct.row_totals[ri])).w(54.0).font(ui_style(7.8, 700.0, false, true)).color(accent));
+                    box_el = box_el.child(r_el);
+                }
+                box_el = box_el.child(
+                    text(format!("Grand Total: {:.2}", ct.grand_total))
+                        .font(ui_style(8.2, 700.0, false, true))
+                        .color(accent),
+                );
+                paper = paper.child(box_el);
+            }
+            for (title, link_col) in subreports {
+                let key = rendered
+                    .filtered_rows
+                    .first()
+                    .map(|&r| sheet.display_text(CellPos::new(link_col, r)))
+                    .unwrap_or_default();
+                let matched = crate::report_engine::filter_subreport_rows(sheet, link_col, &key);
+                paper = paper.child(
+                    col()
+                        .w_full()
+                        .px(9.0)
+                        .py(6.0)
+                        .radius(5.0)
+                        .fill(Color::srgb(0xF5F6F4))
+                        .border(1.0, Color::srgb(0xDCE1DD))
+                        .child(text(format!("SUBREPORT: {title}")).font(ui_style(7.8, 700.0, false, false)).color(accent))
+                        .child(text(format!("Linked key '{key}' · {} matching row(s)", matched.len())).font(ui_style(8.0, 450.0, false, false)).color(Color::srgb(0x4E5550))),
+                );
+            }
+            if !report.running_totals.is_empty() {
+                let mut rt_row = row().w_full().gap(7.0);
+                for rt in &report.running_totals {
+                    let vals = crate::report_engine::eval_running_totals(sheet, &rendered.filtered_rows, rt);
+                    let last = vals.last().copied().unwrap_or(0.0);
+                    rt_row = rt_row.child(
+                        col()
+                            .grow(1.0)
+                            .px(8.0)
+                            .py(5.0)
+                            .radius(5.0)
+                            .fill(accent_soft)
+                            .border_sides([0.0, 0.0, 0.0, 3.0], accent)
+                            .child(text(format!("RT {} ({})", rt.name, rt.agg.label())).font(ui_style(7.6, 650.0, false, false)).color(Color::srgb(0x6B726D)))
+                            .child(text(format!("{last:.2}")).font(ui_style(11.5, 700.0, false, true)).color(accent)),
+                    );
+                }
+                paper = paper.child(rt_row);
+            }
+            if !report.joins.is_empty() {
+                let sql = crate::report_engine::build_joined_sql(&report.joins[0].left_table, &report.joins);
+                paper = paper.child(
+                    text(format!("SQL: {sql}"))
+                        .font(ui_style(7.8, 500.0, false, true))
+                        .color(Color::srgb(0x4E5550)),
+                );
             }
         }
     }

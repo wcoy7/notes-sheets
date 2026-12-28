@@ -1348,10 +1348,73 @@ tr.gf td {{ background: #f5f6f4; font-weight: 700; border-top: 1px solid #cfd6d1
                                 html_esc(kind.label())
                             ));
                         }
+                        ReportControlKind::CrossTab { title, row_col, col_col, value_col, agg } => {
+                            let ct = crate::report_engine::compute_crosstab(sheet, &rendered.filtered_rows, *row_col, *col_col, *value_col, *agg);
+                            let mut tbl = String::from("<table><thead><tr><th></th>");
+                            for cl in &ct.col_labels {
+                                tbl.push_str(&format!("<th>{}</th>", html_esc(cl)));
+                            }
+                            tbl.push_str("<th>Total</th></tr></thead><tbody>");
+                            for (ri, rl) in ct.row_labels.iter().enumerate() {
+                                tbl.push_str(&format!("<tr><td><strong>{}</strong></td>", html_esc(rl)));
+                                for ci in 0..ct.col_labels.len() {
+                                    tbl.push_str(&format!(r#"<td class="num">{:.2}</td>"#, ct.matrix[ri][ci]));
+                                }
+                                tbl.push_str(&format!(r#"<td class="num"><strong>{:.2}</strong></td></tr>"#, ct.row_totals[ri]));
+                            }
+                            tbl.push_str(r#"<tr class="gf"><td>Total</td>"#);
+                            for t in &ct.col_totals {
+                                tbl.push_str(&format!(r#"<td class="num">{t:.2}</td>"#));
+                            }
+                            tbl.push_str(&format!(r#"<td class="num">{:.2}</td></tr></tbody></table>"#, ct.grand_total));
+                            html.push_str(&format!(r#"<div class="chart-box" style="flex-basis:100%"><h4>{}</h4>{tbl}</div>"#, html_esc(title)));
+                        }
+                        ReportControlKind::Subreport { title, link_child_col, .. } => {
+                            let key = rendered
+                                .filtered_rows
+                                .first()
+                                .map(|&r| sheet.display_text(CellPos::new(*link_child_col, r)))
+                                .unwrap_or_default();
+                            let matched = crate::report_engine::filter_subreport_rows(sheet, *link_child_col, &key);
+                            html.push_str(&format!(
+                                r#"<div class="note"><strong>Subreport: {}</strong>Key: <code>{}</code> &middot; {} matching row(s)</div>"#,
+                                html_esc(title),
+                                html_esc(&key),
+                                matched.len()
+                            ));
+                        }
                         _ => {}
                     }
                 }
                 html.push_str("</div>");
+            }
+            if !report.running_totals.is_empty() {
+                html.push_str(r#"<div class="grid-row">"#);
+                for rt in &report.running_totals {
+                    let vals = crate::report_engine::eval_running_totals(sheet, &rendered.filtered_rows, rt);
+                    let last = vals.last().copied().unwrap_or(0.0);
+                    html.push_str(&format!(
+                        r#"<div class="kpi"><div class="lbl">RT {} ({})</div><div class="val">{last:.2}</div></div>"#,
+                        html_esc(&rt.name),
+                        html_esc(rt.agg.label())
+                    ));
+                }
+                html.push_str("</div>");
+            }
+            if report.groups.len() > 1 {
+                let tree = crate::report_engine::build_nested_groups(sheet, &rendered.filtered_rows, &report.groups);
+                html.push_str(&format!(
+                    r#"<div class="note"><strong>Nested Groups ({} levels)</strong>{} top-level group(s)</div>"#,
+                    report.groups.len(),
+                    tree.len()
+                ));
+            }
+            if !report.joins.is_empty() {
+                let sql = crate::report_engine::build_joined_sql(&report.joins[0].left_table, &report.joins);
+                html.push_str(&format!(
+                    r#"<div class="note"><strong>SQL Joins</strong><code>{}</code></div>"#,
+                    html_esc(&sql)
+                ));
             }
         }
 

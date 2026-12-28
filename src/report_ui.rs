@@ -993,6 +993,13 @@ fn design_canvas(
         .child(top_btn("rw-add-dm", "+ DM").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Data Matrix".into(), kind: crate::barcode::BarcodeKind::DataMatrix, value: "SN-1234".into() })))
         .child(top_btn("rw-add-pdf417", "+ PDF417").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "PDF417".into(), kind: crate::barcode::BarcodeKind::Pdf417, value: "Omabinder".into() })))
         .child(top_btn("rw-add-aztec", "+ Aztec").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Aztec".into(), kind: crate::barcode::BarcodeKind::Aztec, value: "PASS-42".into() })))
+        .child(top_btn("rw-add-crosstab", "+ CrossTab").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::CrossTab { title: "Cross-Tab".into(), row_col: 0, col_col: 1, value_col: s.active.col.max(1), agg: ReportAgg::Sum })))
+        .child(top_btn("rw-add-subrep", "+ Subreport").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Subreport { report_id: 1, title: "Subreport".into(), link_parent_col: 0, link_child_col: 0 })))
+        .child(top_btn("rw-add-rt", "+ RunTotal").on_press(|s: &mut AppState| s.add_report_running_total()))
+        .child(top_btn("rw-add-grp", "+ Group").on_press(|s: &mut AppState| s.add_nested_report_group()))
+        .child(top_btn("rw-auto-join", "UDM Joins").on_press(|s: &mut AppState| s.suggest_report_joins_from_udm()))
+        .child(top_btn("rw-snap-grid", "Snap Grid").on_press(|s: &mut AppState| s.toggle_report_snap_grid()))
+        .child(top_btn("rw-vec-pdf", "Vector PDF").on_press(|s: &mut AppState| s.export_report_vector_pdf()))
         .child(top_btn("rw-bc-fmt", "Barcode Format").on_press(|s: &mut AppState| s.cycle_selected_barcode_kind()))
         .child(top_btn("rw-bc-val", "Set BC Value").on_press(|s: &mut AppState| s.update_selected_barcode_value()))
         .child(top_btn("rw-del-ctrl", "Remove Sel").on_press(|s: &mut AppState| s.delete_selected_report_control()));

@@ -181,6 +181,19 @@ pub enum ReportControlKind {
         kind: crate::barcode::BarcodeKind,
         value: String,
     },
+    CrossTab {
+        title: String,
+        row_col: usize,
+        col_col: usize,
+        value_col: usize,
+        agg: ReportAgg,
+    },
+    Subreport {
+        report_id: u64,
+        title: String,
+        link_parent_col: usize,
+        link_child_col: usize,
+    },
     NoteBox { title: String, body: String },
     AddressBlock { title: String, lines: Vec<String> },
     Rule,
@@ -205,10 +218,85 @@ impl ReportControlKind {
             ReportControlKind::SummaryBox { title, .. } => format!("KPI: {title}"),
             ReportControlKind::Chart { title, kind, .. } => format!("Chart({}): {title}", kind.label()),
             ReportControlKind::Barcode { label, kind, .. } => format!("{}({label})", kind.short_label()),
+            ReportControlKind::CrossTab { title, .. } => format!("Cross-Tab: {title}"),
+            ReportControlKind::Subreport { title, .. } => format!("Subreport: {title}"),
             ReportControlKind::NoteBox { title, .. } => format!("Note: {title}"),
             ReportControlKind::AddressBlock { title, .. } => title.clone(),
             ReportControlKind::Rule => "Horizontal Rule".into(),
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupSpec {
+    pub col: usize,
+    #[serde(default)]
+    pub descending: bool,
+    #[serde(default)]
+    pub new_page_before: bool,
+    #[serde(default)]
+    pub keep_together: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RunningTotalReset {
+    #[default]
+    Never,
+    OnGroup(usize),
+    OnPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunningTotalDef {
+    pub id: u64,
+    pub name: String,
+    pub col: usize,
+    pub agg: ReportAgg,
+    #[serde(default)]
+    pub reset: RunningTotalReset,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum JoinType {
+    #[default]
+    Inner,
+    Left,
+    Right,
+    Full,
+}
+
+impl JoinType {
+    pub fn sql_keyword(self) -> &'static str {
+        match self {
+            JoinType::Inner => "INNER JOIN",
+            JoinType::Left => "LEFT JOIN",
+            JoinType::Right => "RIGHT JOIN",
+            JoinType::Full => "FULL OUTER JOIN",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReportJoin {
+    pub left_table: String,
+    pub left_col: String,
+    pub right_table: String,
+    pub right_col: String,
+    #[serde(default)]
+    pub join_type: JoinType,
+}
+
+impl ReportJoin {
+    pub fn to_sql_clause(&self) -> String {
+        format!(
+            "{} {} ON {}.{} = {}.{}",
+            self.join_type.sql_keyword(),
+            self.right_table,
+            self.left_table,
+            self.left_col,
+            self.right_table,
+            self.right_col
+        )
     }
 }
 
@@ -218,6 +306,14 @@ pub struct ReportControl {
     pub kind: ReportControlKind,
     #[serde(default)]
     pub w_pct: f32,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub w: f32,
+    #[serde(default)]
+    pub h: f32,
     #[serde(default)]
     pub bold: bool,
     #[serde(default)]
@@ -230,6 +326,12 @@ pub struct ReportControl {
     pub color: Option<u32>,
     #[serde(default)]
     pub bg: Option<u32>,
+    #[serde(default)]
+    pub suppress_if: String,
+    #[serde(default)]
+    pub color_if_positive: Option<u32>,
+    #[serde(default)]
+    pub color_if_negative: Option<u32>,
 }
 
 fn default_font_sz() -> f32 {
@@ -245,7 +347,37 @@ pub struct ReportBand {
     #[serde(default)]
     pub bg: Option<u32>,
     #[serde(default)]
+    pub keep_together: bool,
+    #[serde(default)]
+    pub new_page_before: bool,
+    #[serde(default)]
+    pub new_page_after: bool,
+    #[serde(default)]
+    pub suppress_blank: bool,
+    #[serde(default = "default_true")]
+    pub can_grow: bool,
+    #[serde(default)]
+    pub suppress_formula: String,
+    #[serde(default)]
     pub controls: Vec<ReportControl>,
+}
+
+impl ReportBand {
+    pub fn simple(id: u64, kind: BandKind, visible: bool, bg: Option<u32>, controls: Vec<ReportControl>) -> Self {
+        Self {
+            id,
+            kind,
+            visible,
+            bg,
+            keep_together: false,
+            new_page_before: false,
+            new_page_after: false,
+            suppress_blank: false,
+            can_grow: true,
+            suppress_formula: String::new(),
+            controls,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -272,6 +404,19 @@ pub struct ReportDef {
     pub template: ReportTemplateKind,
     #[serde(default)]
     pub group_by_col: Option<usize>,
+    /// Multi-level nested grouping (Crystal Reports GH1/GH2/…).
+    #[serde(default)]
+    pub groups: Vec<GroupSpec>,
+    /// Stateful running totals (reset on group, page, or never).
+    #[serde(default)]
+    pub running_totals: Vec<RunningTotalDef>,
+    /// Multi-table SQL join definitions (auto-suggestable from UDM diagrams).
+    #[serde(default)]
+    pub joins: Vec<ReportJoin>,
+    #[serde(default)]
+    pub snap_to_grid: bool,
+    #[serde(default = "default_grid_size")]
+    pub grid_size: f32,
     #[serde(default)]
     pub sort_col: Option<usize>,
     #[serde(default = "default_true")]
@@ -296,6 +441,10 @@ pub struct ReportDef {
 
 fn default_accent() -> u32 {
     0x236B42
+}
+
+fn default_grid_size() -> f32 {
+    8.0
 }
 
 #[derive(Clone, Debug)]
@@ -391,12 +540,19 @@ pub fn create_report_from_template(
             id: cid,
             kind,
             w_pct,
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 22.0,
             bold,
             italic: false,
             font_size,
             align,
             color,
             bg,
+            suppress_if: String::new(),
+            color_if_positive: None,
+            color_if_negative: None,
         }
     };
 
@@ -611,6 +767,13 @@ pub fn create_report_from_template(
         subtitle,
         template,
         group_by_col: group_by,
+        groups: group_by
+            .map(|col| vec![GroupSpec { col, descending: false, new_page_before: false, keep_together: true }])
+            .unwrap_or_default(),
+        running_totals: Vec::new(),
+        joins: Vec::new(),
+        snap_to_grid: true,
+        grid_size: 8.0,
         sort_col: None,
         sort_asc: true,
         show_group_totals: true,
@@ -625,13 +788,13 @@ pub fn create_report_from_template(
             value: String::new(),
         }],
         bands: vec![
-            ReportBand { id: 1, kind: BandKind::ReportHeader, visible: true, bg: None, controls: rh_controls },
-            ReportBand { id: 2, kind: BandKind::PageHeader, visible: true, bg: Some(accent), controls: ph_controls },
-            ReportBand { id: 3, kind: BandKind::GroupHeader, visible: group_by.is_some(), bg: Some(0xEDF4EE), controls: Vec::new() },
-            ReportBand { id: 4, kind: BandKind::Detail, visible: true, bg: None, controls: detail_controls },
-            ReportBand { id: 5, kind: BandKind::GroupFooter, visible: group_by.is_some(), bg: Some(0xF5F6F4), controls: gf_controls },
-            ReportBand { id: 6, kind: BandKind::ReportFooter, visible: true, bg: None, controls: rf_controls },
-            ReportBand { id: 7, kind: BandKind::PageFooter, visible: true, bg: None, controls: pf_controls },
+            ReportBand::simple(1, BandKind::ReportHeader, true, None, rh_controls),
+            ReportBand::simple(2, BandKind::PageHeader, true, Some(accent), ph_controls),
+            ReportBand::simple(3, BandKind::GroupHeader, group_by.is_some(), Some(0xEDF4EE), Vec::new()),
+            ReportBand::simple(4, BandKind::Detail, true, None, detail_controls),
+            ReportBand::simple(5, BandKind::GroupFooter, group_by.is_some(), Some(0xF5F6F4), gf_controls),
+            ReportBand::simple(6, BandKind::ReportFooter, true, None, rf_controls),
+            ReportBand::simple(7, BandKind::PageFooter, true, None, pf_controls),
         ],
         imported_from: None,
     }
@@ -1011,12 +1174,19 @@ pub fn import_crystal_rpt_best_effort(bytes: &[u8], filename: &str, sheet: &Shee
                     body: preview,
                 },
                 w_pct: 100.0,
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 36.0,
                 bold: false,
                 italic: false,
                 font_size: 8.8,
                 align: HAlign::Left,
                 color: Some(0x4E5550),
                 bg: Some(0xF5F6F4),
+                suppress_if: String::new(),
+                color_if_positive: None,
+                color_if_negative: None,
             });
         }
     }

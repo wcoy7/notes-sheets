@@ -28,6 +28,7 @@ mod pdf;
 mod platform;
 mod qfx;
 mod report;
+mod report_engine;
 mod report_ui;
 mod ribbon;
 mod samples;

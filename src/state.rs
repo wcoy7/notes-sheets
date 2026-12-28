@@ -1999,12 +1999,19 @@ impl AppState {
                     id: next_id,
                     kind,
                     w_pct: 25.0,
+                    x: 0.0,
+                    y: 0.0,
+                    w: 120.0,
+                    h: 24.0,
                     bold: false,
                     italic: false,
                     font_size: 10.0,
                     align: HAlign::Left,
                     color: None,
                     bg: None,
+                    suppress_if: String::new(),
+                    color_if_positive: None,
+                    color_if_negative: None,
                 });
                 self.report_sel_ctrl = Some((target_band, next_id));
             }
@@ -2022,6 +2029,91 @@ impl AppState {
             }
         }
         self.report_sel_ctrl = None;
+        self.persist();
+    }
+
+    pub fn export_report_vector_pdf(&mut self) {
+        let Some(rep) = self.active_report().cloned() else {
+            return;
+        };
+        let sheet = self.workbook.active();
+        let rows: Vec<usize> = (1..sheet.row_count).collect();
+        let pdf_bytes = crate::report_engine::render_vector_report_pdf(&rep, sheet, &rows);
+        let fname = format!("{}-report.pdf", crate::platform::sanitize_filename(&rep.title));
+        let Ok(Some(dir)) = crate::platform::pick_folder("Export Vector Report PDF to folder") else {
+            return;
+        };
+        let path = dir.join(fname);
+        match std::fs::write(&path, pdf_bytes) {
+            Ok(()) => self.status_toast = Some(format!("Exported vector PDF to {}", path.display())),
+            Err(e) => self.status_toast = Some(format!("Vector PDF export failed: {e}")),
+        }
+    }
+
+    pub fn toggle_report_snap_grid(&mut self) {
+        if let Some(rep) = self.active_report_mut() {
+            rep.snap_to_grid = !rep.snap_to_grid;
+            let on = rep.snap_to_grid;
+            self.status_toast = Some(if on { "Snap-to-grid ON".into() } else { "Snap-to-grid OFF".into() });
+        }
+        self.persist();
+    }
+
+    pub fn add_report_running_total(&mut self) {
+        let col = self.active.col;
+        if let Some(rep) = self.active_report_mut() {
+            let id = rep.running_totals.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+            let reset = rep
+                .groups
+                .first()
+                .map(|g| crate::report::RunningTotalReset::OnGroup(g.col))
+                .unwrap_or(crate::report::RunningTotalReset::Never);
+            rep.running_totals.push(crate::report::RunningTotalDef {
+                id,
+                name: format!("RT_{id}"),
+                col,
+                agg: crate::report::ReportAgg::Sum,
+                reset,
+            });
+            self.status_toast = Some(format!("Added Running Total RT_{id}"));
+        }
+        self.persist();
+    }
+
+    pub fn add_nested_report_group(&mut self) {
+        let col = self.active.col;
+        if let Some(rep) = self.active_report_mut() {
+            if !rep.groups.iter().any(|g| g.col == col) {
+                rep.groups.push(crate::report::GroupSpec {
+                    col,
+                    descending: false,
+                    new_page_before: false,
+                    keep_together: true,
+                });
+                let lvl = rep.groups.len();
+                self.status_toast = Some(format!("Added nested group GH{lvl} on col {}", col + 1));
+            }
+        }
+        self.persist();
+    }
+
+    pub fn suggest_report_joins_from_udm(&mut self) {
+        let suggested: Vec<crate::report::ReportJoin> = self
+            .workbook
+            .sheets
+            .iter()
+            .filter_map(|s| s.udm.as_ref())
+            .flat_map(crate::report_engine::suggest_joins_from_udm)
+            .collect();
+        if suggested.is_empty() {
+            self.status_toast = Some("No UDM foreign-key relations found to suggest joins.".into());
+            return;
+        }
+        let n = suggested.len();
+        if let Some(rep) = self.active_report_mut() {
+            rep.joins = suggested;
+        }
+        self.status_toast = Some(format!("Added {n} SQL JOIN(s) from UDM relations."));
         self.persist();
     }
 

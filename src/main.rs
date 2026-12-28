@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod ai;
 mod barcode;
 mod cards;
 mod cards_state;
@@ -663,6 +664,10 @@ fn scene_data_sources(s: &mut AppState) {
 }
 
 fn main() {
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    if ai::maybe_run_cli(&cli_args) {
+        return;
+    }
     // Wayland app_id: matches share/omabinder.desktop so Hyprland and the Omarchy
     // launcher pair the window with its launcher entry and icon.
     rune::set_app_id("omabinder");

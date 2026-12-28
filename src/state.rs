@@ -298,6 +298,10 @@ pub struct AppState {
     pub online_templates_handle: Option<crate::online_templates::OnlineTemplateHandle>,
     pub online_templates_status: crate::online_templates::OnlineTemplateStatus,
     pub online_templates_list: Vec<crate::online_templates::OnlineTemplate>,
+    pub ai_agents: Vec<crate::ai::DetectedAgent>,
+    pub ai_selected_agent: Option<String>,
+    pub ai_prompt_edit: TextEdit,
+    pub ai_last_response: String,
     pub ribbon_mode: RibbonMode,
     pub ribbon_tab: RibbonTab,
     pub active_tab_id: String,
@@ -486,6 +490,10 @@ impl Default for AppState {
             online_templates_handle: None,
             online_templates_status: crate::online_templates::OnlineTemplateStatus::Idle,
             online_templates_list: Vec::new(),
+            ai_agents: crate::ai::detect_agents(),
+            ai_selected_agent: None,
+            ai_prompt_edit: TextEdit::new(""),
+            ai_last_response: String::new(),
             ribbon_mode: prefs.ribbon_mode,
             ribbon_tab: prefs.ribbon_tab,
             active_tab_id: prefs.active_tab_id,
@@ -639,6 +647,10 @@ impl AppState {
             online_templates_handle: None,
             online_templates_status: crate::online_templates::OnlineTemplateStatus::Idle,
             online_templates_list: Vec::new(),
+            ai_agents: crate::ai::detect_agents(),
+            ai_selected_agent: None,
+            ai_prompt_edit: TextEdit::new(""),
+            ai_last_response: String::new(),
             ribbon_mode: RibbonMode::Full,
             ribbon_tab: RibbonTab::Home,
             active_tab_id: "home".into(),
@@ -1314,6 +1326,7 @@ impl AppState {
                 self.open_backstage(BackstageSection::Templates);
                 self.refresh_online_templates();
             }
+            CommandId::AiInstallSkill => self.ai_install_skill(),
             CommandId::CycleTheme => self.cycle_theme_skin(),
             CommandId::ThemeSage => self.set_theme_skin(ThemeSkin::Sage),
             CommandId::ThemeBlue => self.set_theme_skin(ThemeSkin::Blue),
@@ -3063,6 +3076,48 @@ impl AppState {
 
     pub fn start_online_templates(&mut self, waker: rune::Waker) {
         self.online_templates_handle = Some(crate::online_templates::start(waker));
+    }
+
+    pub fn ai_refresh_agents(&mut self) {
+        self.ai_agents = crate::ai::detect_agents();
+        if self.ai_selected_agent.is_none() {
+            self.ai_selected_agent = self.ai_agents.first().map(|a| a.binary.clone());
+        }
+        self.status_toast = Some(format!("Detected {} AI agent(s) on PATH", self.ai_agents.len()));
+    }
+
+    pub fn ai_install_skill(&mut self) {
+        match crate::ai::install_bundled_skill() {
+            Ok(path) => self.status_toast = Some(format!("Installed AI skill to {}", path.display())),
+            Err(err) => self.status_toast = Some(err),
+        }
+    }
+
+    pub fn ai_run_prompt(&mut self) {
+        let instruction = self.ai_prompt_edit.text.trim().to_string();
+        if instruction.is_empty() {
+            self.status_toast = Some("Enter a prompt first".into());
+            return;
+        }
+        let binary = self
+            .ai_selected_agent
+            .clone()
+            .or_else(|| self.ai_agents.first().map(|a| a.binary.clone()));
+        let Some(binary) = binary else {
+            self.status_toast = Some("No AI CLI agents detected on PATH".into());
+            return;
+        };
+        let prompt = crate::ai::build_context_prompt(self.workbook.active(), &instruction);
+        match crate::ai::run_agent_prompt(&binary, &prompt) {
+            Ok(out) => {
+                self.ai_last_response = out;
+                self.status_toast = Some(format!("AI response received from {binary}"));
+            }
+            Err(err) => {
+                self.ai_last_response = err.clone();
+                self.status_toast = Some(err);
+            }
+        }
     }
 
     pub fn refresh_online_templates(&mut self) {

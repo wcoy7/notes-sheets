@@ -7654,6 +7654,95 @@ fn backstage_view(s: &AppState) -> El {
                         )
                         .child(actions)
                 })
+                .child({
+                    let mut agent_row = row().gap(8.0);
+                    if s.ai_agents.is_empty() {
+                        agent_row = agent_row.child(
+                            text("No CLI AI agents detected on PATH (checked: claude, codex, gemini, aider, opencode, llm, ollama).")
+                                .font(ui_style(11.4, 400.0, false, false))
+                                .color(c_text_muted()),
+                        );
+                    } else {
+                        for agent in &s.ai_agents {
+                            let bin = agent.binary.clone();
+                            let active = s.ai_selected_agent.as_deref() == Some(bin.as_str())
+                                || (s.ai_selected_agent.is_none()
+                                    && s.ai_agents.first().is_some_and(|a| a.binary == bin));
+                            agent_row = agent_row.child(
+                                el()
+                                    .key(format!("ai-agent-{}", agent.id))
+                                    .h(28.0)
+                                    .px(10.0)
+                                    .center()
+                                    .radius(6.0)
+                                    .fill(if active { c_accent_pill() } else { c_canvas_bg() })
+                                    .border(1.0, if active { c_accent() } else { c_border() })
+                                    .hover(c_accent_pill())
+                                    .on_press(move |s: &mut AppState| s.ai_selected_agent = Some(bin.clone()))
+                                    .child(
+                                        text(agent.label.clone())
+                                            .font(ui_style(11.5, if active { 650.0 } else { 500.0 }, false, false))
+                                            .color(if active { c_accent_text() } else { c_text_primary() }),
+                                    ),
+                            );
+                        }
+                    }
+                    let mut card = col()
+                        .w_full()
+                        .padding(16.0)
+                        .gap(8.0)
+                        .radius(10.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .child(
+                            text("AI Agents & Skills")
+                                .font(ui_style(13.0, 650.0, false, false))
+                                .color(c_text_primary()),
+                        )
+                        .child(agent_row)
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .child(bs_action_btn("bs-ai-refresh", "Refresh Agents", false).on_press(|s: &mut AppState| s.ai_refresh_agents()))
+                                .child(bs_action_btn("bs-ai-skill", "Install Skill (SKILL.md)", true).on_press(|s: &mut AppState| s.ai_install_skill())),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(8.0)
+                                .items_center()
+                                .child(
+                                    row()
+                                        .grow(1.0)
+                                        .h(32.0)
+                                        .px(10.0)
+                                        .items_center()
+                                        .radius(7.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .child(
+                                            text_input(&s.ai_prompt_edit, ui_style(12.2, 400.0, false, false))
+                                                .key("bs-ai-prompt-input")
+                                                .single_line()
+                                                .w_full()
+                                                .color(c_text_primary())
+                                                .placeholder("Ask the selected agent about the active item…", c_text_muted())
+                                                .label("AI prompt")
+                                                .on_edit(|s: &mut AppState| &mut s.ai_prompt_edit)
+                                                .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.ai_run_prompt()),
+                                        ),
+                                )
+                                .child(bs_action_btn("bs-ai-run", "Ask AI", false).on_press(|s: &mut AppState| s.ai_run_prompt())),
+                        );
+                    if !s.ai_last_response.is_empty() {
+                        card = card.child(
+                            text(s.ai_last_response.clone())
+                                .font(ui_style(11.4, 400.0, false, false))
+                                .color(c_text_primary()),
+                        );
+                    }
+                    card
+                })
         }
     };
 

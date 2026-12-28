@@ -230,6 +230,7 @@ pub enum CommandId {
     RestoreBinder,
     SpellCheck,
     OnlineTemplates,
+    AiInstallSkill,
     CycleTheme,
     ThemeSage,
     ThemeBlue,
@@ -351,6 +352,7 @@ impl CommandId {
         CommandId::RestoreBinder,
         CommandId::SpellCheck,
         CommandId::OnlineTemplates,
+        CommandId::AiInstallSkill,
         CommandId::CycleTheme,
         CommandId::ThemeSage,
         CommandId::ThemeBlue,
@@ -472,6 +474,7 @@ impl CommandId {
             CommandId::RestoreBinder => "Restore Binder…",
             CommandId::SpellCheck => "Spell Check",
             CommandId::OnlineTemplates => "Online Templates",
+            CommandId::AiInstallSkill => "Install AI Skill",
             CommandId::CycleTheme => "Cycle Theme Skin",
             CommandId::ThemeSage => "Theme: Sage",
             CommandId::ThemeBlue => "Theme: Classic Blue",
@@ -594,6 +597,7 @@ impl CommandId {
             CommandId::RestoreBinder => "Restore your binder from a backup JSON file",
             CommandId::SpellCheck => "Check spelling in the active note, slide deck, flash cards, or sheet",
             CommandId::OnlineTemplates => "Browse and install community templates from GitHub",
+            CommandId::AiInstallSkill => "Install the bundled Omabinder SKILL.md into ~/.agents/skills/omabinder/",
             CommandId::CycleTheme => "Switch to the next app color skin",
             CommandId::ThemeSage => "Apply the default Sage green skin",
             CommandId::ThemeBlue => "Apply the classic Office Blue skin",
@@ -737,6 +741,7 @@ impl CommandId {
             CommandId::RestoreBinder => "Restore",
             CommandId::SpellCheck => "Spell",
             CommandId::OnlineTemplates => "Online Tpls",
+            CommandId::AiInstallSkill => "AI Skill",
             CommandId::CycleTheme => "Theme",
             CommandId::ThemeSage => "Sage",
             CommandId::ThemeBlue => "Blue",
@@ -888,6 +893,7 @@ impl CommandId {
             | CommandId::RestoreBinder
             | CommandId::SpellCheck
             | CommandId::OnlineTemplates
+            | CommandId::AiInstallSkill
             | CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue
@@ -1028,6 +1034,7 @@ impl CommandId {
             CommandId::RestoreBinder => &icons::UPLOAD,
             CommandId::SpellCheck => &icons::DOC_TEXT,
             CommandId::OnlineTemplates => &icons::TEMPLATES,
+            CommandId::AiInstallSkill => &icons::HELP_CIRCLE,
             CommandId::CycleTheme
             | CommandId::ThemeSage
             | CommandId::ThemeBlue

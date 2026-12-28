@@ -11,6 +11,15 @@
       "file": "templates/meeting-notes.md"
     },
     {
+      "id": "weekly-sprint-notes",
+      "name": "Weekly Sprint Plan",
+      "category": "Work",
+      "author": "Omabinder",
+      "kind": "note",
+      "description": "Sprint goals, task table, blockers, and end-of-week retrospective checklist.",
+      "file": "templates/weekly-sprint-notes.md"
+    },
+    {
       "id": "pitch-deck",
       "name": "Product Pitch Deck",
       "category": "Presentations",
@@ -20,6 +29,15 @@
       "file": "templates/pitch-deck.json"
     },
     {
+      "id": "product-launch-deck",
+      "name": "Product Launch Deck",
+      "category": "Presentations",
+      "author": "Omabinder",
+      "kind": "deck",
+      "description": "4-slide launch announcement deck with highlights, timeline, and call to action.",
+      "file": "templates/product-launch-deck.json"
+    },
+    {
       "id": "rust-flashcards",
       "name": "Rust Essentials Flash Cards",
       "category": "Study",
@@ -27,6 +45,15 @@
       "kind": "cards",
       "description": "Starter flash card deck covering ownership, borrowing, Result, and Option.",
       "file": "templates/rust-flashcards.json"
+    },
+    {
+      "id": "ecommerce-udm",
+      "name": "E-Commerce ER Model (UDM)",
+      "category": "Data Models",
+      "author": "Omabinder",
+      "kind": "udm",
+      "description": "Starter relational schema with customers, products, orders, and order_items.",
+      "file": "templates/ecommerce-udm.json"
     }
   ]
 }

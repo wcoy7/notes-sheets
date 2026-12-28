@@ -1,0 +1,11 @@
+{
+  "slides": [
+    { "id": 1, "title": "Launch Day", "body": "Introducing the next version", "notes": "Open with the headline result.", "layout": "Title" },
+    { "id": 2, "title": "What's New", "body": "• Headline feature 1\n• Headline feature 2\n• Performance & reliability", "notes": "Keep bullets punchy.", "layout": "TitleAndBullets" },
+    { "id": 3, "title": "Rollout Timeline", "body": "Week 1\n• Beta testers\n---\nWeek 2\n• General availability", "notes": "Note rollback plan.", "layout": "TwoColumn" },
+    { "id": 4, "title": "Try It Today", "body": "Download, upgrade, and share feedback", "notes": "Close with link.", "layout": "Title" }
+  ],
+  "active_slide": 0,
+  "theme": "Emerald",
+  "next_slide_id": 5
+}

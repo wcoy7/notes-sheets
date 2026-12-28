@@ -1,0 +1,51 @@
+{
+  "tables": [
+    {
+      "name": "customers",
+      "columns": [
+        { "name": "id", "data_type": "INTEGER", "is_pk": true, "is_fk": false, "nullable": false },
+        { "name": "name", "data_type": "TEXT", "is_pk": false, "is_fk": false, "nullable": false },
+        { "name": "email", "data_type": "TEXT", "is_pk": false, "is_fk": false, "nullable": false }
+      ],
+      "x": 24,
+      "y": 24
+    },
+    {
+      "name": "products",
+      "columns": [
+        { "name": "id", "data_type": "INTEGER", "is_pk": true, "is_fk": false, "nullable": false },
+        { "name": "sku", "data_type": "TEXT", "is_pk": false, "is_fk": false, "nullable": false },
+        { "name": "price", "data_type": "REAL", "is_pk": false, "is_fk": false, "nullable": false }
+      ],
+      "x": 284,
+      "y": 24
+    },
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "data_type": "INTEGER", "is_pk": true, "is_fk": false, "nullable": false },
+        { "name": "customer_id", "data_type": "INTEGER", "is_pk": false, "is_fk": true, "nullable": false },
+        { "name": "ordered_at", "data_type": "DATE", "is_pk": false, "is_fk": false, "nullable": false }
+      ],
+      "x": 544,
+      "y": 24
+    },
+    {
+      "name": "order_items",
+      "columns": [
+        { "name": "id", "data_type": "INTEGER", "is_pk": true, "is_fk": false, "nullable": false },
+        { "name": "order_id", "data_type": "INTEGER", "is_pk": false, "is_fk": true, "nullable": false },
+        { "name": "product_id", "data_type": "INTEGER", "is_pk": false, "is_fk": true, "nullable": false },
+        { "name": "qty", "data_type": "INTEGER", "is_pk": false, "is_fk": false, "nullable": false }
+      ],
+      "x": 24,
+      "y": 244
+    }
+  ],
+  "relations": [
+    { "from_table": "orders", "from_col": "customer_id", "to_table": "customers", "to_col": "id" },
+    { "from_table": "order_items", "from_col": "order_id", "to_table": "orders", "to_col": "id" },
+    { "from_table": "order_items", "from_col": "product_id", "to_table": "products", "to_col": "id" }
+  ],
+  "source_label": "E-Commerce ER Model"
+}

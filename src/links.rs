@@ -44,6 +44,16 @@ fn sheet_searchable_text(sheet: &Sheet) -> String {
             buf.push_str(&c.title);
             buf.push(' ');
         }
+    } else if let Some(cal) = &sheet.calendar {
+        for ev in &cal.events {
+            buf.push_str(&ev.title);
+            buf.push(' ');
+        }
+    } else if let Some(cv) = &sheet.canvas {
+        for n in &cv.nodes {
+            buf.push_str(&n.text);
+            buf.push(' ');
+        }
     }
     buf
 }

@@ -2,8 +2,13 @@
 
 mod ai;
 mod barcode;
+mod calendar;
+mod calendar_state;
+mod canvas;
+mod canvas_state;
 mod cards;
 mod cards_state;
+mod crypto;
 mod deck;
 mod deck_state;
 mod datasource;

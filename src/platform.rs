@@ -19,6 +19,26 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
+/// Sanitizes a user-controlled document title for safe use as a single filename stem
+/// (prevents path traversal via `/`, `\`, `..`, or control characters).
+pub fn sanitize_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' => c,
+            ' ' => '-',
+            _ => '_',
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(['-', '_', '.']).to_lowercase();
+    let stem: String = trimmed.chars().take(80).collect();
+    if stem.is_empty() {
+        "export".to_string()
+    } else {
+        stem
+    }
+}
+
 fn xdg_dir(var: &str, fallback: &str) -> Option<PathBuf> {
     std::env::var_os(var)
         .filter(|v| !v.is_empty())

@@ -1889,6 +1889,24 @@ fn eval_function(name: &str, args: &[Expr], resolver: &mut dyn CellResolver) -> 
             Ok(s) => Value::Text(s.to_uppercase()),
             Err(e) => Value::Error(e),
         },
+        "SPARKLINE" => match collect_numbers(args, resolver) {
+            Ok(nums) if nums.is_empty() => Value::Text(String::new()),
+            Ok(nums) => {
+                const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+                let min = nums.iter().copied().fold(f64::INFINITY, f64::min);
+                let max = nums.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let span = (max - min).max(f64::EPSILON);
+                let out: String = nums
+                    .iter()
+                    .map(|v| {
+                        let idx = (((v - min) / span) * 7.0).round().clamp(0.0, 7.0) as usize;
+                        BARS[idx]
+                    })
+                    .collect();
+                Value::Text(out)
+            }
+            Err(e) => Value::Error(e),
+        },
         "BARCODE39" => match require_text(args, 0, resolver) {
             Ok(s) => match crate::barcode::encode_code39(&s) {
                 Ok(_) => Value::Text(format!("[3of9: {}]", s.trim().to_ascii_uppercase())),

@@ -230,6 +230,8 @@ pub enum NewItemKind {
     Cards,
     Udm,
     Kanban,
+    Calendar,
+    Canvas,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,6 +307,10 @@ pub struct AppState {
     pub ai_prompt_edit: TextEdit,
     pub ai_last_response: String,
     pub kanban_new_card: TextEdit,
+    pub calendar_new_event: TextEdit,
+    pub calendar_new_time: TextEdit,
+    pub canvas_new_note: TextEdit,
+    pub backup_passphrase: TextEdit,
     pub ribbon_mode: RibbonMode,
     pub ribbon_tab: RibbonTab,
     pub active_tab_id: String,
@@ -498,6 +504,10 @@ impl Default for AppState {
             ai_prompt_edit: TextEdit::new(""),
             ai_last_response: String::new(),
             kanban_new_card: TextEdit::new(""),
+            calendar_new_event: TextEdit::new(""),
+            calendar_new_time: TextEdit::new(""),
+            canvas_new_note: TextEdit::new(""),
+            backup_passphrase: TextEdit::new(""),
             ribbon_mode: prefs.ribbon_mode,
             ribbon_tab: prefs.ribbon_tab,
             active_tab_id: prefs.active_tab_id,
@@ -656,6 +666,10 @@ impl AppState {
             ai_prompt_edit: TextEdit::new(""),
             ai_last_response: String::new(),
             kanban_new_card: TextEdit::new(""),
+            calendar_new_event: TextEdit::new(""),
+            calendar_new_time: TextEdit::new(""),
+            canvas_new_note: TextEdit::new(""),
+            backup_passphrase: TextEdit::new(""),
             ribbon_mode: RibbonMode::Full,
             ribbon_tab: RibbonTab::Home,
             active_tab_id: "home".into(),
@@ -2009,6 +2023,142 @@ impl AppState {
         }
         self.report_sel_ctrl = None;
         self.persist();
+    }
+
+    pub fn cycle_selected_barcode_kind(&mut self) {
+        let Some((bid, cid)) = self.report_sel_ctrl else {
+            return;
+        };
+        use crate::barcode::BarcodeKind;
+        const ALL: [BarcodeKind; 10] = [
+            BarcodeKind::Code39,
+            BarcodeKind::Code128,
+            BarcodeKind::QrCode,
+            BarcodeKind::Ean13,
+            BarcodeKind::UpcA,
+            BarcodeKind::Itf14,
+            BarcodeKind::Codabar,
+            BarcodeKind::DataMatrix,
+            BarcodeKind::Pdf417,
+            BarcodeKind::Aztec,
+        ];
+        if let Some(rep) = self.active_report_mut() {
+            if let Some(b) = rep.bands.iter_mut().find(|b| b.id == bid) {
+                if let Some(ctrl) = b.controls.iter_mut().find(|c| c.id == cid) {
+                    if let crate::report::ReportControlKind::Barcode { kind, .. } = &mut ctrl.kind {
+                        let idx = ALL.iter().position(|k| k == kind).unwrap_or(0);
+                        *kind = ALL[(idx + 1) % ALL.len()];
+                        self.status_toast = Some(format!("Barcode format: {}", kind.label()));
+                    }
+                }
+            }
+        }
+        self.persist();
+    }
+
+    pub fn update_selected_barcode_value(&mut self) {
+        let Some((bid, cid)) = self.report_sel_ctrl else {
+            return;
+        };
+        let val = self.report_formula_edit.text.trim().to_string();
+        if val.is_empty() {
+            self.status_toast = Some("Enter a barcode value in the formula box first.".into());
+            return;
+        }
+        if let Some(rep) = self.active_report_mut() {
+            if let Some(b) = rep.bands.iter_mut().find(|b| b.id == bid) {
+                if let Some(ctrl) = b.controls.iter_mut().find(|c| c.id == cid) {
+                    if let crate::report::ReportControlKind::Barcode { value, .. } = &mut ctrl.kind {
+                        *value = val;
+                        self.status_toast = Some("Updated barcode value.".into());
+                    }
+                }
+            }
+        }
+        self.persist();
+    }
+
+    /// Exports an encrypted backup envelope using `crate::crypto` (ChaCha20 + HMAC-SHA256)
+    /// with restrictive `0o600` permissions on Unix.
+    pub fn export_encrypted_backup(&mut self, passphrase: &str) {
+        if passphrase.trim().is_empty() {
+            self.status_toast = Some("Enter a passphrase before saving an encrypted backup.".into());
+            return;
+        }
+        let Ok(json) = serde_json::to_string_pretty(&self.workbook) else {
+            self.status_toast = Some("Could not serialize workbook.".into());
+            return;
+        };
+        let envelope = match crate::crypto::encrypt_text(&json, passphrase) {
+            Ok(e) => e,
+            Err(err) => {
+                self.status_toast = Some(format!("Encryption failed: {err}"));
+                return;
+            }
+        };
+        let Ok(Some(dir)) = crate::platform::pick_folder("Save encrypted backup to folder") else {
+            return;
+        };
+        let path = dir.join("omabinder-backup.enc");
+        let write_res = {
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            opts.open(&path).and_then(|mut f| f.write_all(envelope.as_bytes()))
+        };
+        match write_res {
+            Ok(()) => self.status_toast = Some(format!("Saved encrypted backup to {}", path.display())),
+            Err(e) => self.status_toast = Some(format!("Backup write failed: {e}")),
+        }
+    }
+
+    /// Restores a workbook from an encrypted `.enc` backup file.
+    pub fn import_encrypted_backup(&mut self, passphrase: &str) {
+        if passphrase.trim().is_empty() {
+            self.status_toast = Some("Enter the backup passphrase first.".into());
+            return;
+        }
+        let Ok(Some(path)) = crate::platform::pick_file(
+            "Open encrypted Omabinder backup",
+            &[("Encrypted backup", &["enc"])],
+        ) else {
+            return;
+        };
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(r) => r,
+            Err(e) => {
+                self.status_toast = Some(format!("Could not read backup: {e}"));
+                return;
+            }
+        };
+        if !crate::crypto::is_encrypted(&raw) {
+            self.status_toast = Some("Selected file is not an encrypted Omabinder backup (.enc).".into());
+            return;
+        }
+        let json = match crate::crypto::decrypt_text(&raw, passphrase) {
+            Ok(j) => j,
+            Err(e) => {
+                self.status_toast = Some(format!("Decrypt failed: {e}"));
+                return;
+            }
+        };
+        let wb: Workbook = match serde_json::from_str(&json) {
+            Ok(w) => w,
+            Err(e) => {
+                self.status_toast = Some(format!("Invalid backup workbook JSON: {e}"));
+                return;
+            }
+        };
+        self.push_undo();
+        self.workbook = wb;
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some(format!("Restored encrypted backup from {}", path.display()));
     }
 
     fn export_downloads_path(&self, filename: &str) -> Option<PathBuf> {
@@ -3940,7 +4090,7 @@ impl AppState {
         match kind {
             NewItemKind::Sheet => {
                 self.push_undo();
-                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards() && !s.is_udm() && !s.is_kanban()).count() + 1;
+                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards() && !s.is_udm() && !s.is_kanban() && !s.is_calendar() && !s.is_canvas()).count() + 1;
                 let title = if raw_name.is_empty() {
                     format!("Untitled Sheet {n}")
                 } else {
@@ -3976,6 +4126,40 @@ impl AppState {
                 let id = self.workbook.add_sheet(title);
                 if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
                     sheet.kanban = Some(crate::kanban::KanbanBoard::new());
+                    sheet.cells.clear();
+                }
+                self.active_tab_id = "home".into();
+                self.sync_editors_from_active();
+                self.persist();
+            }
+            NewItemKind::Calendar => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_calendar()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 { "Untitled Calendar".to_string() } else { format!("Untitled Calendar {n}") }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.calendar = Some(crate::calendar::CalendarDoc::new());
+                    sheet.cells.clear();
+                }
+                self.active_tab_id = "home".into();
+                self.sync_editors_from_active();
+                self.persist();
+            }
+            NewItemKind::Canvas => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_canvas()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 { "Untitled Canvas".to_string() } else { format!("Untitled Canvas {n}") }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.canvas = Some(crate::canvas::CanvasBoard::new());
                     sheet.cells.clear();
                 }
                 self.active_tab_id = "home".into();

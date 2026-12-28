@@ -359,8 +359,29 @@ pub struct Sheet {
     /// `Some` when this item is a Kanban / task board instead of a spreadsheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kanban: Option<crate::kanban::KanbanBoard>,
+    /// `Some` when this item is a Calendar / planner instead of a spreadsheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar: Option<crate::calendar::CalendarDoc>,
+    /// `Some` when this item is a Freeform Canvas / whiteboard instead of a spreadsheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<crate::canvas::CanvasBoard>,
+    /// Additional spreadsheet tabs stored inside the same binder item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subsheets: Vec<SubSheet>,
+    /// Active sub-sheet tab index (`0` = primary sheet).
+    #[serde(default)]
+    pub active_subsheet: usize,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
+}
+
+/// An extra spreadsheet tab kept inside a single binder item.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SubSheet {
+    pub name: String,
+    pub cells: BTreeMap<CellPos, Cell>,
+    pub row_count: usize,
+    pub col_count: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -455,6 +476,10 @@ impl Sheet {
             cards: None,
             udm: None,
             kanban: None,
+            calendar: None,
+            canvas: None,
+            subsheets: Vec::new(),
+            active_subsheet: 0,
             values: HashMap::new(),
         };
         sheet.recalc();
@@ -610,6 +635,58 @@ impl Sheet {
         self.kanban.is_some()
     }
 
+    pub fn is_calendar(&self) -> bool {
+        self.calendar.is_some()
+    }
+
+    pub fn is_canvas(&self) -> bool {
+        self.canvas.is_some()
+    }
+
+    /// Returns the display names of all spreadsheet tabs inside this item (including the primary tab).
+    pub fn subsheet_names(&self) -> Vec<String> {
+        let mut names = vec!["Sheet 1".to_string()];
+        for s in &self.subsheets {
+            names.push(s.name.clone());
+        }
+        names
+    }
+
+    /// Adds a new empty spreadsheet tab inside this item and switches to it.
+    pub fn add_subsheet(&mut self, name: impl Into<String>) -> usize {
+        self.subsheets.push(SubSheet {
+            name: name.into(),
+            cells: BTreeMap::new(),
+            row_count: self.row_count.max(40),
+            col_count: self.col_count.max(12),
+        });
+        let target = self.subsheets.len();
+        self.switch_subsheet(target);
+        target
+    }
+
+    /// Swaps the active cell grid with the requested sub-sheet tab index (`0` = primary).
+    pub fn switch_subsheet(&mut self, target: usize) {
+        if target == self.active_subsheet || target > self.subsheets.len() {
+            return;
+        }
+        // Swap current back into its slot if currently on a sub-sheet.
+        if self.active_subsheet > 0 {
+            let slot = &mut self.subsheets[self.active_subsheet - 1];
+            std::mem::swap(&mut self.cells, &mut slot.cells);
+            std::mem::swap(&mut self.row_count, &mut slot.row_count);
+            std::mem::swap(&mut self.col_count, &mut slot.col_count);
+        }
+        self.active_subsheet = target;
+        if target > 0 {
+            let slot = &mut self.subsheets[target - 1];
+            std::mem::swap(&mut self.cells, &mut slot.cells);
+            std::mem::swap(&mut self.row_count, &mut slot.row_count);
+            std::mem::swap(&mut self.col_count, &mut slot.col_count);
+        }
+        self.recalc();
+    }
+
     pub fn preview_text(&self) -> String {
         if let Some(note) = &self.note {
             return note.preview();
@@ -625,6 +702,12 @@ impl Sheet {
         }
         if let Some(kb) = &self.kanban {
             return kb.preview_text();
+        }
+        if let Some(cal) = &self.calendar {
+            return cal.preview_text();
+        }
+        if let Some(cv) = &self.canvas {
+            return cv.preview_text();
         }
         let mut parts = Vec::new();
         for r in 1..self.row_count.min(6) {
@@ -674,6 +757,12 @@ impl Sheet {
         }
         if let Some(kb) = &self.kanban {
             return kb.matches_search(&q);
+        }
+        if let Some(cal) = &self.calendar {
+            return cal.matches_search(&q);
+        }
+        if let Some(cv) = &self.canvas {
+            return cv.matches_search(&q);
         }
         for (pos, cell) in &self.cells {
             if cell.raw.to_lowercase().contains(&q) {

@@ -191,6 +191,36 @@ pub(super) fn deck_pane(s: &AppState) -> El {
         .fill(c_canvas_bg())
         .child(slide_card);
 
+    if let Some(img_path) = s
+        .workbook
+        .active()
+        .deck
+        .as_ref()
+        .and_then(|d| d.active())
+        .and_then(|sl| sl.image_path.as_deref())
+    {
+        let fname = std::path::Path::new(img_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(img_path);
+        stage = stage.child(
+            row()
+                .key("deck-slide-image-badge")
+                .mt(8.0)
+                .px(10.0)
+                .h(24.0)
+                .gap(6.0)
+                .items_center()
+                .radius(6.0)
+                .fill(c_accent_pill())
+                .child(
+                    text(format!("Attached image: {fname}"))
+                        .font(ui_style(11.0, 600.0, false, false))
+                        .color(c_accent_text()),
+                ),
+        );
+    }
+
     if s.deck.show_notes {
         stage = stage.child(
             col()
@@ -395,6 +425,18 @@ fn deck_ribbon(s: &AppState) -> El {
                         .on_press(|s: &mut AppState| s.deck_toggle_notes()),
                 )
                 .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-deck-img", &icons::COMPOSE, "Attach Image", false)
+                                .on_press(|s: &mut AppState| s.deck_attach_image()),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-deck-img-clr", &icons::TRASH, "Clear Image", false)
+                                .on_press(|s: &mut AppState| s.deck_clear_image()),
+                        ),
+                )
+                .child(
                     ribbon_large_btn("rb-deck-export", &icons::DOWNLOAD, "Export HTML", false)
                         .on_press(|s: &mut AppState| s.deck_export_html()),
                 )
@@ -453,6 +495,43 @@ pub(super) fn deck_present_overlay(s: &AppState) -> El {
         )
     };
 
+    let mut content = col()
+        .grow(1.0)
+        .w_full()
+        .max_w(1080.0)
+        .gap(26.0)
+        .justify_center()
+        .child(
+            text(slide.title.clone())
+                .font(ui_style(
+                    if slide.layout == SlideLayout::Title { 52.0 } else { 38.0 },
+                    750.0,
+                    false,
+                    false,
+                ))
+                .color(slide_title),
+        )
+        .child(body_view);
+
+    if let Some(img_path) = slide.image_path.as_deref() {
+        let fname = std::path::Path::new(img_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(img_path);
+        content = content.child(
+            row()
+                .px(12.0)
+                .py(6.0)
+                .radius(6.0)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                .child(
+                    text(format!("Image: {fname}"))
+                        .font(ui_style(13.0, 500.0, false, false))
+                        .color(slide_accent),
+                ),
+        );
+    }
+
     col()
         .key("deck-present-overlay")
         .w_full()
@@ -461,25 +540,7 @@ pub(super) fn deck_present_overlay(s: &AppState) -> El {
         .justify_between()
         .fill(slide_bg)
         .child(el().w(72.0).h(5.0).radius(2.5).fill(slide_accent))
-        .child(
-            col()
-                .grow(1.0)
-                .w_full()
-                .max_w(1080.0)
-                .gap(26.0)
-                .justify_center()
-                .child(
-                    text(slide.title.clone())
-                        .font(ui_style(
-                            if slide.layout == SlideLayout::Title { 52.0 } else { 38.0 },
-                            750.0,
-                            false,
-                            false,
-                        ))
-                        .color(slide_title),
-                )
-                .child(body_view),
-        )
+        .child(content)
         .child(
             col()
                 .w_full()

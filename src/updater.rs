@@ -60,6 +60,12 @@ fn platform_archive_name() -> Option<&'static str> {
         Some("omabinder-linux-x86_64.tar.gz")
     } else if cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") {
         Some("omabinder-linux-aarch64.tar.gz")
+    } else if cfg!(target_os = "macos") && cfg!(target_arch = "aarch64") {
+        Some("omabinder-macos-aarch64.tar.gz")
+    } else if cfg!(target_os = "macos") && cfg!(target_arch = "x86_64") {
+        Some("omabinder-macos-x86_64.tar.gz")
+    } else if cfg!(target_os = "windows") && cfg!(target_arch = "x86_64") {
+        Some("omabinder-windows-x86_64.zip")
     } else {
         None
     }
@@ -190,6 +196,22 @@ pub fn validate_download_url(url: &str) -> bool {
 }
 
 fn random_hex_128() -> String {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        let mut buf = [0u8; 16];
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            if f.read_exact(&mut buf).is_ok() {
+                const HEX: &[u8; 16] = b"0123456789abcdef";
+                let mut s = String::with_capacity(32);
+                for b in buf {
+                    s.push(HEX[(b >> 4) as usize] as char);
+                    s.push(HEX[(b & 0x0F) as usize] as char);
+                }
+                return s;
+            }
+        }
+    }
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
     let h1 = RandomState::new().build_hasher().finish();
@@ -332,6 +354,90 @@ fn verify_attestation(archive_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn expected_sha256_for(sums_path: &Path, archive_name: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(sums_path)
+        .map_err(|e| format!("Could not read SHA256SUMS.txt: {e}"))?;
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else { continue };
+        let Some(name) = parts.next() else { continue };
+        let clean_name = name.trim_start_matches('*').trim_start_matches("./");
+        if clean_name == archive_name && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(hash.to_ascii_lowercase());
+        }
+    }
+    Err(format!("SHA256SUMS.txt does not contain an entry for {archive_name}."))
+}
+
+fn verify_archive_checksum(archive_path: &Path, sums_path: &Path, archive_name: &str) -> Result<(), String> {
+    let expected = expected_sha256_for(sums_path, archive_name)?;
+    let actual_out = if cfg!(target_os = "macos") {
+        std::process::Command::new("shasum")
+            .args(["-a", "256"])
+            .arg(archive_path)
+            .output()
+            .map_err(|e| format!("Could not run shasum: {e}"))?
+    } else if cfg!(target_os = "windows") {
+        std::process::Command::new("certutil")
+            .args(["-hashfile"])
+            .arg(archive_path)
+            .arg("SHA256")
+            .output()
+            .map_err(|e| format!("Could not run certutil: {e}"))?
+    } else {
+        std::process::Command::new("sha256sum")
+            .arg(archive_path)
+            .output()
+            .map_err(|e| format!("Could not run sha256sum: {e}"))?
+    };
+    if !actual_out.status.success() {
+        return Err("Checksum tool failed; update aborted.".into());
+    }
+    let stdout = String::from_utf8_lossy(&actual_out.stdout);
+    let actual = stdout
+        .lines()
+        .find_map(|line| {
+            let candidate = line.split_whitespace().next().unwrap_or("");
+            (candidate.len() == 64 && candidate.chars().all(|c| c.is_ascii_hexdigit()))
+                .then(|| candidate.to_ascii_lowercase())
+        })
+        .ok_or_else(|| "Could not parse SHA-256 digest from checksum tool output.".to_string())?;
+    if actual != expected {
+        return Err("Checksum verification failed; update aborted.".into());
+    }
+    Ok(())
+}
+
+fn extract_zip_safely(zip_path: &Path, dest_dir: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(zip_path)
+        .map_err(|e| format!("Could not open update zip: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| format!("Invalid zip archive: {e}"))?;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Corrupt zip entry: {e}"))?;
+        let Some(rel_path) = entry.enclosed_name() else {
+            return Err("Zip archive contains an unsafe path; update aborted.".into());
+        };
+        let out_path = dest_dir.join(rel_path);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out_path)
+                .map_err(|e| format!("Could not create extracted directory: {e}"))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Could not create extracted parent directory: {e}"))?;
+            }
+            let mut out_file = std::fs::File::create(&out_path)
+                .map_err(|e| format!("Could not create extracted file: {e}"))?;
+            std::io::copy(&mut entry, &mut out_file)
+                .map_err(|e| format!("Could not extract file contents: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
     let (Some(archive_url), Some(checksums_url)) = (&info.archive_url, &info.checksums_url) else {
         return Err(format!(
@@ -357,28 +463,33 @@ fn download_and_install(info: &ReleaseInfo) -> Result<(), String> {
     // Independently verify build provenance before trusting the archive or checksums.
     verify_attestation(&archive_path)?;
 
-    let check = std::process::Command::new("sha256sum")
-        .args(["--check", "--ignore-missing", "SHA256SUMS.txt"])
-        .current_dir(tmp_dir)
-        .output()
-        .map_err(|e| format!("Could not run sha256sum: {e}"))?;
-    if !check.status.success() {
-        return Err("Checksum verification failed; update aborted.".into());
+    verify_archive_checksum(&archive_path, &sums_path, &info.archive_name)?;
+
+    if info.archive_name.ends_with(".zip") {
+        extract_zip_safely(&archive_path, tmp_dir)?;
+    } else {
+        let extract = std::process::Command::new("tar")
+            .args(["-xzf", &info.archive_name, "--no-same-owner"])
+            .current_dir(tmp_dir)
+            .output()
+            .map_err(|e| format!("Could not run tar: {e}"))?;
+        if !extract.status.success() {
+            return Err("Failed to extract update archive.".into());
+        }
     }
 
-    let extract = std::process::Command::new("tar")
-        .args(["-xzf", &info.archive_name, "--no-same-owner"])
-        .current_dir(tmp_dir)
-        .output()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
-    if !extract.status.success() {
-        return Err("Failed to extract update archive.".into());
-    }
-
-    let pkg_dir_name = info.archive_name.trim_end_matches(".tar.gz");
-    let new_bin = tmp_dir.join(pkg_dir_name).join("omabinder");
+    let pkg_dir_name = info
+        .archive_name
+        .trim_end_matches(".tar.gz")
+        .trim_end_matches(".zip");
+    let exe_name = if cfg!(target_os = "windows") {
+        "omabinder.exe"
+    } else {
+        "omabinder"
+    };
+    let new_bin = tmp_dir.join(pkg_dir_name).join(exe_name);
     if !new_bin.is_file() {
-        return Err("Update archive is missing the omabinder binary.".into());
+        return Err(format!("Update archive is missing the {exe_name} binary."));
     }
 
     let current_exe = std::env::current_exe()

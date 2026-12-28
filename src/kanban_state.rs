@@ -40,7 +40,7 @@ impl AppState {
     pub fn kanban_export_md(&mut self) {
         let Some(board) = self.workbook.active().kanban.as_ref() else { return };
         let md = format!("# {}\n\n{}", self.workbook.active().title, board.to_markdown());
-        let fname = format!("{}.md", self.workbook.active().title.replace(' ', "-").to_lowercase());
+        let fname = format!("{}.md", crate::platform::sanitize_filename(&self.workbook.active().title));
         let Ok(Some(dir)) = crate::platform::pick_folder("Export Kanban Markdown to folder") else {
             return;
         };
@@ -74,6 +74,12 @@ impl AppState {
             }
         } else if let Some(kb) = &sheet.kanban {
             lines.extend(kb.to_markdown().lines().map(str::to_string));
+        } else if let Some(cal) = &sheet.calendar {
+            lines.extend(cal.to_markdown().lines().map(str::to_string));
+        } else if let Some(cv) = &sheet.canvas {
+            for n in &cv.nodes {
+                lines.push(format!("- [{}] {}", n.color.label(), n.text));
+            }
         } else if let Some(udm) = &sheet.udm {
             for t in &udm.tables {
                 lines.push(format!("TABLE {}", t.name));
@@ -97,7 +103,7 @@ impl AppState {
             }
         }
         let pdf_bytes = crate::pdf::render_text_pdf(&title, &lines);
-        let fname = format!("{}.pdf", title.replace(' ', "-").to_lowercase());
+        let fname = format!("{}.pdf", crate::platform::sanitize_filename(&title));
         let Ok(Some(dir)) = crate::platform::pick_folder("Export PDF to folder") else {
             return;
         };
@@ -106,5 +112,81 @@ impl AppState {
             Ok(()) => self.status_toast = Some(format!("Exported PDF to {}", path.display())),
             Err(e) => self.status_toast = Some(format!("PDF export failed: {e}")),
         }
+    }
+
+    pub fn add_active_subsheet(&mut self) {
+        let count = self.workbook.active().subsheets.len() + 2;
+        self.workbook.active_mut().add_subsheet(format!("Sheet {count}"));
+        self.active = crate::CellPos::new(0, 0);
+        self.sel_end = self.active;
+        self.sync_editors_from_active();
+        self.persist();
+    }
+
+    pub fn switch_active_subsheet(&mut self, index: usize) {
+        self.workbook.active_mut().switch_subsheet(index);
+        self.active = crate::CellPos::new(0, 0);
+        self.sel_end = self.active;
+        self.sync_editors_from_active();
+        self.persist();
+    }
+
+    /// Generates a Pivot Summary sub-sheet aggregating row counts and numeric sums grouped by column A.
+    pub fn create_pivot_subsheet(&mut self) {
+        use std::collections::BTreeMap;
+        let (rows, cols, data): (usize, usize, Vec<(String, f64, bool)>) = {
+            let sheet = self.workbook.active();
+            let mut entries = Vec::new();
+            for r in 1..sheet.row_count {
+                let key = sheet.display_text(crate::CellPos::new(0, r)).trim().to_string();
+                if key.is_empty() {
+                    continue;
+                }
+                let mut sum_val = 0.0;
+                let mut has_num = false;
+                for c in 1..sheet.col_count.min(20) {
+                    let raw = sheet.display_text(crate::CellPos::new(c, r));
+                    let cleaned = raw.replace([',', '$'], "");
+                    if let Ok(v) = cleaned.trim().parse::<f64>() {
+                        sum_val += v;
+                        has_num = true;
+                    }
+                }
+                entries.push((key, sum_val, has_num));
+            }
+            (sheet.row_count, sheet.col_count, entries)
+        };
+        if data.is_empty() {
+            self.status_toast = Some("No rows to pivot in column A.".into());
+            return;
+        }
+        let mut grouped: BTreeMap<String, (usize, f64)> = BTreeMap::new();
+        for (k, v, has_num) in data {
+            let slot = grouped.entry(k).or_insert((0, 0.0));
+            slot.0 += 1;
+            if has_num {
+                slot.1 += v;
+            }
+        }
+        let sheet = self.workbook.active_mut();
+        let tab_num = sheet.subsheets.len() + 1;
+        sheet.add_subsheet(format!("Pivot {tab_num}"));
+        sheet.row_count = rows.max(grouped.len() + 5);
+        sheet.col_count = cols.max(6);
+        sheet.set_raw(crate::CellPos::new(0, 0), "Group (Col A)".to_string());
+        sheet.set_raw(crate::CellPos::new(1, 0), "Count".to_string());
+        sheet.set_raw(crate::CellPos::new(2, 0), "Numeric Sum".to_string());
+        for (i, (k, (cnt, sum))) in grouped.into_iter().enumerate() {
+            let r = i + 1;
+            sheet.set_raw(crate::CellPos::new(0, r), k);
+            sheet.set_raw(crate::CellPos::new(1, r), cnt.to_string());
+            sheet.set_raw(crate::CellPos::new(2, r), format!("{sum:.2}"));
+        }
+        sheet.recalc();
+        self.active = crate::CellPos::new(0, 0);
+        self.sel_end = self.active;
+        self.sync_editors_from_active();
+        self.persist();
+        self.status_toast = Some("Created Pivot Summary tab.".into());
     }
 }

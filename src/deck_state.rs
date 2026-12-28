@@ -78,6 +78,33 @@ impl AppState {
         self.deck.dirty_since = None;
     }
 
+    pub fn deck_attach_image(&mut self) {
+        self.deck_commit();
+        let Ok(Some(path)) = crate::platform::pick_file(
+            "Attach image to slide",
+            &[("Images", &["png", "jpg", "jpeg", "webp", "svg"])],
+        ) else {
+            return;
+        };
+        let p = path.display().to_string();
+        if let Some(deck) = self.workbook.active_mut().deck.as_mut() {
+            if let Some(slide) = deck.active_mut() {
+                slide.image_path = Some(p.clone());
+            }
+        }
+        self.status_toast = Some(format!("Attached image: {p}"));
+        self.persist();
+    }
+
+    pub fn deck_clear_image(&mut self) {
+        if let Some(deck) = self.workbook.active_mut().deck.as_mut() {
+            if let Some(slide) = deck.active_mut() {
+                slide.image_path = None;
+            }
+        }
+        self.persist();
+    }
+
     pub fn deck_mark_dirty(&mut self) {
         self.deck.dirty_since.get_or_insert_with(Instant::now);
     }

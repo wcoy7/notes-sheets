@@ -19,6 +19,10 @@ mod cards_view;
 mod udm_view;
 #[path = "kanban_view.rs"]
 mod kanban_view;
+#[path = "calendar_view.rs"]
+mod calendar_view;
+#[path = "canvas_view.rs"]
+mod canvas_view;
 
 use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
@@ -229,7 +233,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let cards_active = s.active_is_cards();
     let udm_active = s.active_is_udm();
     let kanban_active = s.active_is_kanban();
-    root = root.child(if kanban_active {
+    let calendar_active = s.active_is_calendar();
+    let canvas_active = s.active_is_canvas();
+    root = root.child(if canvas_active {
+        canvas_view::canvas_pane(s)
+    } else if calendar_active {
+        calendar_view::calendar_pane(s)
+    } else if kanban_active {
         kanban_view::kanban_pane(s)
     } else if udm_active {
         udm_view::udm_pane(s)
@@ -293,25 +303,29 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     root
 }
 
+const MACOS_TRAFFIC_LIGHT_INSET: f32 = if cfg!(target_os = "macos") { 76.0 } else { 10.0 };
+
 fn sidebar(s: &AppState) -> El {
+    let mut brand = row().items_center().pl(if cfg!(target_os = "macos") { 0.0 } else { 4.0 }).gap(6.0);
+    if !cfg!(target_os = "macos") {
+        brand = brand.child(icon(&icons::ALL_SHEETS, 14.0).color(c_chrome_text()));
+    }
+    brand = brand.child(
+        text("Omabinder")
+            .font(ui_style(12.2, 650.0, false, false))
+            .color(c_chrome_text())
+    );
     let header = row()
         .key("sidebar-header")
         .w_full()
         .h(QAT_H)
-        .px(10.0)
+        .pl(MACOS_TRAFFIC_LIGHT_INSET)
+        .pr(10.0)
         .items_center()
         .justify_between()
         .fill(c_chrome_bg())
         .border_sides([0.0, 0.0, 1.0, 0.0], c_accent_dark())
-        .child(
-            row().items_center().pl(4.0).gap(6.0)
-                .child(icon(&icons::ALL_SHEETS, 14.0).color(c_chrome_text()))
-                .child(
-                    text("Omabinder")
-                        .font(ui_style(12.2, 650.0, false, false))
-                        .color(c_chrome_text())
-                )
-        )
+        .child(brand)
         .child(
             row().gap(2.0).items_center()
                 .child(
@@ -745,10 +759,117 @@ fn main_pane(s: &AppState) -> El {
         pane = pane.child(charts_panel(s));
     }
 
+    // 3b) Multi-sheet tabs bar inside the active spreadsheet item
+    pane = pane.child(subsheet_tab_bar(s));
+
     // 4) Persistent Status Bar (matching C1Ribbon StatusBar with Views + Zoom)
     pane = pane.child(status_bar(s));
 
     pane
+}
+
+fn subsheet_tab_bar(s: &AppState) -> El {
+    let sheet = s.workbook.active();
+    let names = sheet.subsheet_names();
+    let active_idx = sheet.active_subsheet;
+    let mut tabs = row().gap(4.0).items_center();
+    for (idx, name) in names.into_iter().enumerate() {
+        let is_active = idx == active_idx;
+        tabs = tabs.child(
+            el()
+                .key(format!("subsheet-tab-{idx}"))
+                .h(22.0)
+                .px(10.0)
+                .center()
+                .radius(5.0)
+                .fill(if is_active { c_accent_pill() } else { Color::TRANSPARENT })
+                .border(1.0, if is_active { c_accent() } else { Color::TRANSPARENT })
+                .hover(c_hover())
+                .on_press(move |s: &mut AppState| s.switch_active_subsheet(idx))
+                .child(
+                    text(name)
+                        .font(ui_style(11.0, if is_active { 650.0 } else { 500.0 }, false, false))
+                        .color(if is_active { c_accent_text() } else { c_text_secondary() }),
+                ),
+        );
+    }
+    tabs = tabs.child(
+        el()
+            .key("subsheet-tab-add")
+            .h(22.0)
+            .px(8.0)
+            .center()
+            .radius(5.0)
+            .hover(c_hover())
+            .label("Add sheet tab")
+            .on_press(|s: &mut AppState| s.add_active_subsheet())
+            .child(
+                text("+")
+                    .font(ui_style(12.5, 700.0, false, false))
+                    .color(c_text_secondary()),
+            ),
+    );
+    row()
+        .key("subsheet-tab-bar")
+        .w_full()
+        .h(28.0)
+        .px(10.0)
+        .gap(8.0)
+        .items_center()
+        .justify_between()
+        .fill(c_ribbon_bg())
+        .border_sides([1.0, 0.0, 0.0, 0.0], c_border())
+        .child(tabs)
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    el()
+                        .key("subsheet-col-narrow")
+                        .h(20.0)
+                        .px(6.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_border())
+                        .hover(c_hover())
+                        .label("Narrow active column")
+                        .on_press(|s: &mut AppState| s.resize_col(s.active.col, -16.0))
+                        .child(text("Col −").font(ui_style(10.0, 550.0, false, false)).color(c_text_secondary())),
+                )
+                .child(
+                    el()
+                        .key("subsheet-col-widen")
+                        .h(20.0)
+                        .px(6.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_border())
+                        .hover(c_hover())
+                        .label("Widen active column")
+                        .on_press(|s: &mut AppState| s.resize_col(s.active.col, 16.0))
+                        .child(text("Col +").font(ui_style(10.0, 550.0, false, false)).color(c_text_secondary())),
+                )
+                .child(
+                    el()
+                        .key("subsheet-pivot-btn")
+                        .h(20.0)
+                        .px(8.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(c_canvas_bg())
+                        .border(1.0, c_border())
+                        .hover(c_hover())
+                        .on_press(|s: &mut AppState| s.create_pivot_subsheet())
+                        .child(
+                            text("Pivot Summary")
+                                .font(ui_style(10.4, 550.0, false, false))
+                                .color(c_text_secondary()),
+                        ),
+                ),
+        )
 }
 
 fn qat_bar(s: &AppState) -> El {
@@ -892,7 +1013,8 @@ fn qat_bar(s: &AppState) -> El {
         .key("qat-bar")
         .w_full()
         .h(QAT_H)
-        .px(10.0)
+        .pl(if s.sidebar_visible() { 10.0 } else { MACOS_TRAFFIC_LIGHT_INSET })
+        .pr(10.0)
         .items_center()
         .justify_between()
         .fill(c_chrome_bg())
@@ -907,7 +1029,11 @@ fn qat_bar(s: &AppState) -> El {
 
 fn ribbon_tab_bar(s: &AppState) -> El {
     let mut tabs = row().gap(2.0).items_end().h_full();
-    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_kanban() {
+    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_canvas() {
+        Some(&[("file", "File"), ("home", "Canvas"), ("export", "Export")])
+    } else if s.active_is_calendar() {
+        Some(&[("file", "File"), ("home", "Calendar"), ("export", "Export")])
+    } else if s.active_is_kanban() {
         Some(&[("file", "File"), ("home", "Board"), ("export", "Export")])
     } else if s.active_is_udm() {
         Some(&[("file", "File"), ("home", "Model"), ("scan", "Scan"), ("export", "Export")])
@@ -5016,6 +5142,8 @@ fn file_new_modal(s: &AppState) -> El {
         (NewItemKind::Cards, "Cards", &icons::COPY),
         (NewItemKind::Udm, "UDM", &icons::ALL_SHEETS),
         (NewItemKind::Kanban, "Board", &icons::SIDEBAR),
+        (NewItemKind::Calendar, "Calendar", &icons::DOC_TEXT),
+        (NewItemKind::Canvas, "Canvas", &icons::COPY),
     ];
     let mut type_row = row().grow(1.0).gap(6.0);
     for (kind, label, ic) in type_options {
@@ -5050,6 +5178,8 @@ fn file_new_modal(s: &AppState) -> El {
         NewItemKind::Cards => "Untitled Flash Cards",
         NewItemKind::Udm => "Untitled UDM",
         NewItemKind::Kanban => "Untitled Kanban",
+        NewItemKind::Calendar => "Untitled Calendar",
+        NewItemKind::Canvas => "Untitled Canvas",
     };
 
     let card = col()
@@ -7487,6 +7617,89 @@ fn backstage_view(s: &AppState) -> El {
                     .gap(10.0)
                     .child(bs_card("bs-exp-csv", &icons::DOWNLOAD, "Export Active Sheet CSV", "Saves directly to your Downloads folder")
                         .on_press(|s: &mut AppState| { s.export_active_csv(); s.close_backstage(); })),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .padding(14.0)
+                    .gap(8.0)
+                    .radius(10.0)
+                    .fill(c_ribbon_bg())
+                    .border(1.0, c_border())
+                    .child(
+                        text("Encrypted Backup (.enc)")
+                            .font(ui_style(13.0, 650.0, false, false))
+                            .color(c_text_primary()),
+                    )
+                    .child(
+                        text("Uses ChaCha20 + HMAC-SHA256 with OS entropy and PBKDF2-HMAC-SHA256 (120k rounds).")
+                            .font(ui_style(11.0, 450.0, false, false))
+                            .color(c_text_muted()),
+                    )
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .items_center()
+                            .child(
+                                row()
+                                    .grow(1.0)
+                                    .h(30.0)
+                                    .px(9.0)
+                                    .items_center()
+                                    .radius(6.0)
+                                    .fill(c_canvas_bg())
+                                    .border(1.0, c_border())
+                                    .child(
+                                        text_input(&s.backup_passphrase, ui_style(12.0, 450.0, false, false))
+                                            .key("bs-enc-passphrase")
+                                            .single_line()
+                                            .w_full()
+                                            .color(c_text_primary())
+                                            .placeholder("Passphrase…", c_text_muted())
+                                            .label("Encrypted backup passphrase")
+                                            .on_edit(|s: &mut AppState| &mut s.backup_passphrase),
+                                    ),
+                            )
+                            .child(
+                                el()
+                                    .key("bs-enc-export")
+                                    .h(30.0)
+                                    .px(12.0)
+                                    .center()
+                                    .radius(6.0)
+                                    .fill(c_accent_pill())
+                                    .hover(c_hover())
+                                    .on_press(|s: &mut AppState| {
+                                        let p = s.backup_passphrase.text.clone();
+                                        s.export_encrypted_backup(&p);
+                                    })
+                                    .child(
+                                        text("Export .enc")
+                                            .font(ui_style(11.4, 650.0, false, false))
+                                            .color(c_accent_text()),
+                                    ),
+                            )
+                            .child(
+                                el()
+                                    .key("bs-enc-import")
+                                    .h(30.0)
+                                    .px(12.0)
+                                    .center()
+                                    .radius(6.0)
+                                    .fill(c_canvas_bg())
+                                    .border(1.0, c_border())
+                                    .hover(c_hover())
+                                    .on_press(|s: &mut AppState| {
+                                        let p = s.backup_passphrase.text.clone();
+                                        s.import_encrypted_backup(&p);
+                                    })
+                                    .child(
+                                        text("Restore .enc")
+                                            .font(ui_style(11.4, 600.0, false, false))
+                                            .color(c_text_primary()),
+                                    ),
+                            ),
+                    ),
             ),
         BackstageSection::Sync => {
             let active_label = s.sync_place_label();
@@ -8682,6 +8895,38 @@ fn print_preview_overlay(s: &AppState) -> El {
                     text(format!("{} · {} ({}%){area_tag}", sheet.title, setup.scale_mode.short_label(), layout.effective_pct()))
                         .font(ui_style(12.2, 600.0, false, false))
                         .color(Color::srgb(0xFFFFFF)),
+                )
+                .child(
+                    row()
+                        .gap(4.0)
+                        .items_center()
+                        .child(
+                            el()
+                                .key("preview-zoom-out")
+                                .h(24.0)
+                                .px(7.0)
+                                .center()
+                                .radius(5.0)
+                                .fill(c_chrome_hover())
+                                .on_press(|s: &mut AppState| s.preview_zoom = (s.preview_zoom - 0.1).max(0.5))
+                                .child(text("−").font(ui_style(12.0, 700.0, false, false)).color(Color::srgb(0xFFFFFF))),
+                        )
+                        .child(
+                            text(format!("{:.0}%", s.preview_zoom * 100.0))
+                                .font(ui_style(11.0, 600.0, false, true))
+                                .color(Color::srgb(0xFFFFFF)),
+                        )
+                        .child(
+                            el()
+                                .key("preview-zoom-in")
+                                .h(24.0)
+                                .px(7.0)
+                                .center()
+                                .radius(5.0)
+                                .fill(c_chrome_hover())
+                                .on_press(|s: &mut AppState| s.preview_zoom = (s.preview_zoom + 0.1).min(2.0))
+                                .child(text("+").font(ui_style(12.0, 700.0, false, false)).color(Color::srgb(0xFFFFFF))),
+                        ),
                 ),
         )
         .child(

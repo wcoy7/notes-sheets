@@ -2,6 +2,22 @@
 
 All notable changes to Omabinder are documented in this file.
 
+## [0.8.0] - 2026-12-28
+
+### Added
+- **Calendar / Planner document type** (`src/calendar.rs`, `src/calendar_state.rs`, `src/calendar_view.rs`) with monthly grid, day selection, agenda sidebar, add/toggle/delete events, month navigation, Markdown & PDF export, and wiki-link backlinks.
+- **Freeform Canvas / Whiteboard document type** (`src/canvas.rs`, `src/canvas_state.rs`, `src/canvas_view.rs`) with color-coded sticky notes, move/recolor/delete controls, SVG & PDF export, and wiki-link backlinks.
+- **Multi-sheet tabs, Pivot Summary & Sparklines** (`subsheets` tab bar, `Col −` / `Col +` width buttons, `Pivot Summary` grouped by column A, and `=SPARKLINE(range)` Unicode block chart formula).
+- **Report Writer barcode controls** (`Barcode Format` cycling all 10 formats and `Set BC Value` updating from the formula bar).
+- **Slide Deck image attachments** (`Attach Image` / `Clear Image` ribbon buttons, editor badge, and presentation overlay indicator).
+- **Encrypted Backup & Restore (`.enc`)** (`src/crypto.rs`) with pure-Rust ChaCha20 + HMAC-SHA256, OS entropy (`/dev/urandom`), PBKDF2-HMAC-SHA256 (120,000 rounds), authenticated header prefix, and `0o600` file permissions on Unix.
+- **Print Preview zoom controls** (`−` / `%` / `+`, 50%–200%).
+- **macOS Intel (`x86_64`) release target** in `.github/workflows/release.yml` alongside `macos-aarch64`, `linux-x86_64`, `linux-aarch64`, and `windows-x86_64`.
+
+### Fixed
+- **macOS traffic-light title bar inset:** Added `76px` left inset on `sidebar()` header and `qat_bar()` (when sidebar is hidden) so controls no longer overlap native close/minimize/zoom buttons.
+- **Security hardening:** Sanitized export filenames against path traversal (`platform::sanitize_filename`), replaced `--ignore-missing` checksum validation with explicit digest parsing on Linux/macOS/Windows, replaced PowerShell `Expand-Archive` interpolation with safe pure-Rust `zip` extraction, and added `is_encrypted()` pre-checks on backup restore.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

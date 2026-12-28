@@ -993,6 +993,8 @@ fn design_canvas(
         .child(top_btn("rw-add-dm", "+ DM").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Data Matrix".into(), kind: crate::barcode::BarcodeKind::DataMatrix, value: "SN-1234".into() })))
         .child(top_btn("rw-add-pdf417", "+ PDF417").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "PDF417".into(), kind: crate::barcode::BarcodeKind::Pdf417, value: "Omabinder".into() })))
         .child(top_btn("rw-add-aztec", "+ Aztec").on_press(|s: &mut AppState| s.add_report_control(ReportControlKind::Barcode { label: "Aztec".into(), kind: crate::barcode::BarcodeKind::Aztec, value: "PASS-42".into() })))
+        .child(top_btn("rw-bc-fmt", "Barcode Format").on_press(|s: &mut AppState| s.cycle_selected_barcode_kind()))
+        .child(top_btn("rw-bc-val", "Set BC Value").on_press(|s: &mut AppState| s.update_selected_barcode_value()))
         .child(top_btn("rw-del-ctrl", "Remove Sel").on_press(|s: &mut AppState| s.delete_selected_report_control()));
 
     let translator_bar = col()

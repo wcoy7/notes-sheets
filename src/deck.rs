@@ -83,6 +83,8 @@ pub struct Slide {
     pub notes: String,
     #[serde(default)]
     pub layout: SlideLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_path: Option<String>,
 }
 
 impl Slide {
@@ -93,6 +95,7 @@ impl Slide {
             body: body.into(),
             notes: String::new(),
             layout,
+            image_path: None,
         }
     }
 }

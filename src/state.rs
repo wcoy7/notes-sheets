@@ -227,6 +227,7 @@ pub enum NewItemKind {
     Sheet,
     Report,
     Deck,
+    Cards,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -397,6 +398,7 @@ pub struct AppState {
     /// The open note's editor.
     pub note: crate::note_state::NoteSession,
     pub deck: crate::deck_state::DeckSession,
+    pub cards: crate::cards_state::CardsSession,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -572,9 +574,11 @@ impl Default for AppState {
             ds_pass_edit: TextEdit::new(""),
             note: crate::note_state::NoteSession::default(),
             deck: crate::deck_state::DeckSession::default(),
+            cards: crate::cards_state::CardsSession::default(),
         };
         st.note_reload();
         st.deck_reload();
+        st.cards_reload();
         st
     }
 }
@@ -719,9 +723,11 @@ impl AppState {
             ds_pass_edit: TextEdit::new(""),
             note: crate::note_state::NoteSession::default(),
             deck: crate::deck_state::DeckSession::default(),
+            cards: crate::cards_state::CardsSession::default(),
         };
         st.note_reload();
         st.deck_reload();
+        st.cards_reload();
         st
     }
 
@@ -3320,11 +3326,13 @@ impl AppState {
         self.title_edit = TextEdit::new(title);
         self.note_reload();
         self.deck_reload();
+        self.cards_reload();
     }
 
     pub fn sync_title_to_model(&mut self) {
         self.note_commit();
         self.deck_commit();
+        self.cards_commit();
         let t = self.title_edit.text.trim().to_string();
         if !t.is_empty() && t != self.workbook.active().title {
             self.workbook.active_mut().title = t;
@@ -3629,7 +3637,7 @@ impl AppState {
         match kind {
             NewItemKind::Sheet => {
                 self.push_undo();
-                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck()).count() + 1;
+                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck() && !s.is_cards()).count() + 1;
                 let title = if raw_name.is_empty() {
                     format!("Untitled Sheet {n}")
                 } else {
@@ -3699,6 +3707,28 @@ impl AppState {
                 self.active_tab_id = "home".into();
                 self.sync_editors_from_active();
                 self.deck_reload();
+                self.persist();
+            }
+            NewItemKind::Cards => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_cards()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 {
+                        "Untitled Flash Cards".to_string()
+                    } else {
+                        format!("Untitled Flash Cards {n}")
+                    }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.cards = Some(crate::cards::FlashCardDeck::new());
+                    sheet.cells.clear();
+                }
+                self.active_tab_id = "home".into();
+                self.sync_editors_from_active();
+                self.cards_reload();
                 self.persist();
             }
         }

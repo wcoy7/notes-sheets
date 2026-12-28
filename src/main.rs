@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod cards;
+mod cards_state;
 mod deck;
 mod deck_state;
 mod datasource;
@@ -123,6 +125,33 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         return false;
+    }
+
+    // Flash cards study mode captures flip/navigation keys.
+    if s.active_is_cards() && s.cards.studying {
+        match &ev.key {
+            Key::Escape => { s.cards_stop_study(); return true; }
+            Key::Right | Key::Down => { s.cards_next(); return true; }
+            Key::Left | Key::Up => { s.cards_prev(); return true; }
+            Key::Enter => { s.cards_flip(); return true; }
+            Key::Text(t) if t == " " => { s.cards_flip(); return true; }
+            _ => return false,
+        }
+    }
+
+    // Flash cards edit mode keeps text fields active alongside app-wide shortcuts.
+    if s.active_is_cards() && !s.show_backstage && !s.show_report_writer && !s.show_file_new_modal && !s.show_new_folder_modal {
+        if ev.mods.cmd {
+            match &ev.key {
+                Key::Command(c) if *c == 'k' => { s.open_command_palette(tx); return true; }
+                Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
+                Key::Command(c) if *c == 's' => { s.save_now(); return true; }
+                _ => {}
+            }
+        }
+        if !matches!(ev.key, Key::Escape) {
+            return false;
+        }
     }
 
     // Full-screen presentation mode captures navigation keys.
@@ -682,7 +711,7 @@ fn main() {
         }),
         poll: Some(|s, _t, _tx| {
             let theme_changed = platform::take_omarchy_theme_changed();
-            s.poll_sync() | s.poll_updater() | theme_changed | s.note_poll() | s.deck_poll()
+            s.poll_sync() | s.poll_updater() | theme_changed | s.note_poll() | s.deck_poll() | s.cards_poll()
         }),
         on_key: Some(handle_key),
         ..AppSpec::new("Omabinder", (1080.0, 700.0), AppState::default, ui::view)

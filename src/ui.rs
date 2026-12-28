@@ -13,6 +13,8 @@ use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, ico
 mod note_view;
 #[path = "deck_view.rs"]
 mod deck_view;
+#[path = "cards_view.rs"]
+mod cards_view;
 
 use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
@@ -220,7 +222,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let note_active = s.active_is_note();
     let deck_active = s.active_is_deck();
-    root = root.child(if deck_active {
+    let cards_active = s.active_is_cards();
+    root = root.child(if cards_active {
+        cards_view::cards_pane(s)
+    } else if deck_active {
         deck_view::deck_pane(s)
     } else if note_active {
         note_view::note_pane(s)
@@ -888,7 +893,9 @@ fn qat_bar(s: &AppState) -> El {
 
 fn ribbon_tab_bar(s: &AppState) -> El {
     let mut tabs = row().gap(2.0).items_end().h_full();
-    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_deck() {
+    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_cards() {
+        Some(&[("file", "File"), ("home", "Cards"), ("study", "Study"), ("view", "View")])
+    } else if s.active_is_deck() {
         Some(&[("file", "File"), ("home", "Slides"), ("design", "Design"), ("view", "View")])
     } else if s.active_is_note() {
         Some(&[("file", "File"), ("home", "Format"), ("insert", "Insert"), ("markdown", "Markdown"), ("view", "View")])
@@ -4968,6 +4975,7 @@ fn file_new_modal(s: &AppState) -> El {
         (NewItemKind::Sheet, "Sheet", &icons::COMPOSE),
         (NewItemKind::Report, "Report", &icons::PRINT),
         (NewItemKind::Deck, "Slides", &icons::SLIDES),
+        (NewItemKind::Cards, "Cards", &icons::COPY),
     ];
     let mut type_row = row().grow(1.0).gap(6.0);
     for (kind, label, ic) in type_options {
@@ -4999,11 +5007,12 @@ fn file_new_modal(s: &AppState) -> El {
         NewItemKind::Sheet => "Untitled Sheet",
         NewItemKind::Report => "Untitled Report",
         NewItemKind::Deck => "Untitled Presentation",
+        NewItemKind::Cards => "Untitled Flash Cards",
     };
 
     let card = col()
         .key("file-new-modal")
-        .w(520.0)
+        .w(560.0)
         .padding(20.0)
         .gap(14.0)
         .radius(14.0)

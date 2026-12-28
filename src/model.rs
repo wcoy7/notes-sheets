@@ -350,6 +350,9 @@ pub struct Sheet {
     /// `Some` when this item is a slide deck presentation instead of a spreadsheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deck: Option<crate::deck::SlideDeck>,
+    /// `Some` when this item is a flash card deck instead of a spreadsheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cards: Option<crate::cards::FlashCardDeck>,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
 }
@@ -443,6 +446,7 @@ impl Sheet {
             reports: Vec::new(),
             note: None,
             deck: None,
+            cards: None,
             values: HashMap::new(),
         };
         sheet.recalc();
@@ -586,12 +590,19 @@ impl Sheet {
         self.deck.is_some()
     }
 
+    pub fn is_cards(&self) -> bool {
+        self.cards.is_some()
+    }
+
     pub fn preview_text(&self) -> String {
         if let Some(note) = &self.note {
             return note.preview();
         }
         if let Some(deck) = &self.deck {
             return deck.preview_text();
+        }
+        if let Some(cards) = &self.cards {
+            return cards.preview_text();
         }
         let mut parts = Vec::new();
         for r in 1..self.row_count.min(6) {

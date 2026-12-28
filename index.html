@@ -902,6 +902,19 @@ git clone https://github.com/wcoy7/omabinder.git omabinder
 cd omabinder
 make install</code></pre>
 
+        <h3>macOS (Apple Silicon &amp; Intel)</h3>
+        <p class="lead">
+          Prebuilt archives are available for <code>macos-aarch64</code> and
+          <code>macos-x86_64</code> on GitHub Releases. Because builds are currently ad-hoc signed
+          (no Apple Developer ID / notarization yet), remove the macOS Gatekeeper quarantine flag
+          once before launching:
+        </p>
+        <pre><code># For the extracted binary:
+xattr -d com.apple.quarantine /path/to/omabinder
+
+# Or if installed as an app bundle:
+xattr -dr com.apple.quarantine /Applications/Omabinder.app</code></pre>
+
         <h3>Uninstall</h3>
         <pre><code>~/.config/omarchy/plugins/io.github.wcoy7.omabinder/bin/uninstall
 omarchy plugin remove io.github.wcoy7.omabinder</code></pre>

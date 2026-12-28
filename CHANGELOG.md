@@ -1,0 +1,61 @@
+# Changelog
+
+All notable changes to Omabinder are documented in this file.
+
+## Unreleased
+
+### Added
+- **Pure-Rust barcode & QR Code engine (`src/barcode.rs`)** with zero new dependencies:
+  - **Code 39 (3 of 9)**, **Code 128-B**, and **QR Code** (Byte mode, ECC Level L, v1–v4).
+  - **EAN-13**, **UPC-A**, **ITF-14 (Interleaved 2 of 5)**, **Codabar**, **Data Matrix**, **PDF417**, and **Aztec Code**.
+- **Report Writer:** Added `ReportControlKind::Barcode`, quick insert buttons (`+ 3of9`, `+ 128`, `+ QR`, `+ EAN-13`, `+ UPC-A`, `+ ITF-14`, `+ Codabar`, `+ DM`, `+ PDF417`, `+ Aztec`), and crisp inline `<svg>` HTML export.
+- **Spreadsheets:** Added `=BARCODE39`, `=BARCODE128`, `=QRCODE`, `=EAN13`, `=UPCA`, `=ITF14`, `=CODABAR`, `=DATAMATRIX`, `=PDF417`, and `=AZTEC` formula functions.
+- **Markdown Notes:** Added a **Barcodes** ribbon group inserting fenced Markdown blocks for all 10 formats.
+
+## [0.6.0] - 2026-12-28
+
+### Added
+- **Flash Cards document type** (`src/cards.rs`, `src/cards_state.rs`, `src/cards_view.rs`) with dual-sided Front/Back editor, Fisher-Yates shuffle, interactive flip study mode (`Space`/`Enter` to flip, `Left`/`Right` to navigate, `Esc` to exit), and context-aware **Cards** ribbon.
+- **GitHub Sigstore build provenance attestations** (`actions/attest-build-provenance@v2`) in `.github/workflows/release.yml` for all 4 release targets.
+
+### Security
+- **Independent update verification:** `src/updater.rs` and `bin/install` now validate trusted GitHub download URLs, enforce HTTPS/TLS 1.2, verify `gh attestation verify` against `wcoy7/omabinder` before trusting archives or checksums, and extract with `--no-same-owner`.
+- **Private staging directory:** `src/updater.rs` replaces predictable temp paths with random 128-bit `0700` staging directories (verified owner-only, non-symlink, safe Rust UID check, RAII cleanup) and `create_new(true)` exclusive file writes.
+
+## [0.5.0] - 2026-12-27
+
+### Added
+- **Slide Deck (Presentation) document type** (`src/deck.rs`, `src/deck_state.rs`, `src/deck_view.rs`) with 4 layouts (**Title**, **Bullets**, **Two Col**, **Blank**), 5 themes (**Obsidian**, **Emerald**, **Slate**, **Paper**, **Midnight**), speaker notes drawer, slide thumbnail rail, context-aware **Presentation** ribbon, and full-screen presenter mode.
+- **Context-aware Markdown Notes ribbon** (`File | Format | Insert | Markdown | View`) with headings, formatting, blocks, image insert, source toggle, and `.md` copy/export/import.
+- **Cross-platform release builds** for Linux `x86_64`, Linux `aarch64`, Windows `x86_64`, and macOS `aarch64`.
+
+## [0.3.1] - 2026-12-27
+
+### Fixed
+- **File tab behavior:** Clicking **File** now opens the **File** ribbon tab (`New`, `Save`, `Duplicate`, `Delete Sheet`, `Templates`, `Import QFX`, `Export CSV`, `Cloud Sync`, and **Options & Updates**) instead of replacing the window with the full-screen `< Back to Sheet` Backstage view.
+- Added **File** ribbon access inside Notes and fixed heading/button spacing in Backstage **Recent Sheets**.
+
+## [0.3.0] - 2026-12-27
+
+### Added
+- **File → New dialog** with selectable **Folder**, **Name** input, and item **Type**.
+- **Built-in update checker and self-updater** (`src/updater.rs`) with silent startup checks, **File → Options & Theme → Updates**, and `Ctrl+K` → **Check for Updates**.
+- **Persistent menu bar** when viewing Notes.
+- **Updates** documentation in `README.md`.
+
+## [0.2.0] - 2026-12-27
+
+### Added
+- New 512×512 Omabinder app icon (`share/omabinder.png` and `preview.png`).
+- `bin/install` and `bin/uninstall` scripts for quick prebuilt Linux installation and removal.
+
+### Fixed
+- Fixed `gh release create` missing `--repo` in `.github/workflows/release.yml`.
+
+## [0.1.0] - 2026-12-27
+
+### Added
+- Initial Omabinder release with prebuilt Linux `x86_64` and `aarch64` archives and `SHA256SUMS.txt`.
+- Omarchy shell bar widget plugin (`manifest.json`, `BarWidget.qml`, `tests/`, `bin/test`, `bin/format`).
+- Configurable **Shared Folder Name** in **File → Cloud Sync**.
+- Removed legacy Notes Sheets / OmaNotes migration code.

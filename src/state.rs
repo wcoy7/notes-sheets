@@ -2117,6 +2117,34 @@ impl AppState {
         self.persist();
     }
 
+    pub fn nudge_selected_report_control(&mut self, dx: f32, dy: f32, dw: f32, dh: f32) {
+        let Some((bid, cid)) = self.report_sel_ctrl else {
+            return;
+        };
+        let Some(rep) = self.active_report_mut() else {
+            return;
+        };
+        let step = if rep.snap_to_grid && rep.grid_size > 0.0 {
+            rep.grid_size
+        } else {
+            1.0
+        };
+        let snap = |v: f32| (v / step).round() * step;
+        if let Some(b) = rep.bands.iter_mut().find(|b| b.id == bid) {
+            if let Some(ctrl) = b.controls.iter_mut().find(|c| c.id == cid) {
+                ctrl.x = snap((ctrl.x + dx).max(0.0));
+                ctrl.y = snap((ctrl.y + dy).max(0.0));
+                ctrl.w = snap((ctrl.w + dw).max(24.0));
+                ctrl.h = snap((ctrl.h + dh).max(16.0));
+                self.status_toast = Some(format!(
+                    "Control: ({:.0}, {:.0}) {:.0}×{:.0}",
+                    ctrl.x, ctrl.y, ctrl.w, ctrl.h
+                ));
+            }
+        }
+        self.persist();
+    }
+
     pub fn cycle_selected_barcode_kind(&mut self) {
         let Some((bid, cid)) = self.report_sel_ctrl else {
             return;

@@ -244,14 +244,33 @@ fn hex_to_pdf_rgb(hex: u32) -> (f32, f32, f32) {
     (r, g, b)
 }
 
-/// Renders a Crystal-style vector PDF 1.4 report with header band, accent rule,
-/// cross-tab/detail table rows, summary footer, and crisp vector barcodes.
+/// Renders a Crystal-style multi-page vector PDF 1.4 report with header band,
+/// accent rule, vector 1D/2D barcodes, Cross-Tab matrices, repeating table headers,
+/// alternating detail rows, and `Page X of Y` footers.
 pub fn render_vector_report_pdf(report: &ReportDef, sheet: &Sheet, rows: &[usize]) -> Vec<u8> {
     let (ar, ag, ab) = hex_to_pdf_rgb(report.accent_color);
+    let mut pages_streams: Vec<String> = Vec::new();
     let mut stream = String::new();
     let mut y = 742.0f32;
 
-    // Accent header bar
+    let max_cols = sheet.col_count.min(6).max(1);
+    let col_w = 540.0 / max_cols as f32;
+
+    let push_table_header = |buf: &mut String, cur_y: &mut f32| {
+        buf.push_str(&format!("0.92 0.95 0.93 rg\n36 {:.1} 540 18 re f\n", *cur_y - 4.0));
+        for c in 0..max_cols {
+            let htxt = sheet.display_text(CellPos::new(c, 0));
+            buf.push_str(&format!(
+                "BT /F1 8.5 Tf 0.1 0.18 0.14 rg {:.1} {:.1} Td ({}) Tj ET\n",
+                40.0 + c as f32 * col_w,
+                *cur_y + 2.0,
+                pdf_escape(&htxt)
+            ));
+        }
+        *cur_y -= 20.0;
+    };
+
+    // Accent header bar on page 1
     stream.push_str(&format!("{ar:.3} {ag:.3} {ab:.3} rg\n36 {y:.1} 540 30 re f\n"));
     stream.push_str(&format!(
         "BT /F1 14 Tf 1 1 1 rg 46 {:.1} Td ({}) Tj ET\n",
@@ -269,11 +288,10 @@ pub fn render_vector_report_pdf(report: &ReportDef, sheet: &Sheet, rows: &[usize
         y -= 16.0;
     }
 
-    // Thin divider rule
     stream.push_str(&format!("{ar:.3} {ag:.3} {ab:.3} RG 0.8 w 36 {y:.1} m 576 {y:.1} l S\n"));
     y -= 16.0;
 
-    // Emit any barcodes from ReportHeader as real vector PDF rectangles
+    // ReportHeader barcodes & Cross-Tab matrices
     if let Some(rh) = report.bands.iter().find(|b| b.kind == BandKind::ReportHeader) {
         let mut bx = 36.0f32;
         for ctrl in &rh.controls {
@@ -297,7 +315,6 @@ pub fn render_vector_report_pdf(report: &ReportDef, sheet: &Sheet, rows: &[usize
                         }
                     }
                 } else {
-                    // 2D matrix fallback (QR / DataMatrix / Aztec / PDF417)
                     let mat_opt = match kind {
                         crate::barcode::BarcodeKind::QrCode => crate::barcode::encode_qr(value).ok(),
                         crate::barcode::BarcodeKind::DataMatrix => crate::barcode::encode_datamatrix(value).ok(),
@@ -333,27 +350,72 @@ pub fn render_vector_report_pdf(report: &ReportDef, sheet: &Sheet, rows: &[usize
         if bx > 36.0 {
             y -= 44.0;
         }
+
+        // Vector Cross-Tab tables
+        for ctrl in &rh.controls {
+            if let ReportControlKind::CrossTab { title, row_col, col_col, value_col, agg } = &ctrl.kind {
+                let ct = compute_crosstab(sheet, rows, *row_col, *col_col, *value_col, *agg);
+                let ncols = (ct.col_labels.len().min(5) + 2).max(2);
+                let cw = 540.0 / ncols as f32;
+                stream.push_str(&format!(
+                    "BT /F1 8.5 Tf {ar:.3} {ag:.3} {ab:.3} rg 36 {y:.1} Td (Cross-Tab: {}) Tj ET\n",
+                    pdf_escape(title)
+                ));
+                y -= 14.0;
+                stream.push_str(&format!("{ar:.3} {ag:.3} {ab:.3} rg\n36 {:.1} 540 15 re f\n", y - 3.0));
+                for (ci, cl) in ct.col_labels.iter().take(5).enumerate() {
+                    stream.push_str(&format!(
+                        "BT /F1 7.5 Tf 1 1 1 rg {:.1} {:.1} Td ({}) Tj ET\n",
+                        40.0 + (ci + 1) as f32 * cw,
+                        y + 1.0,
+                        pdf_escape(cl)
+                    ));
+                }
+                stream.push_str(&format!(
+                    "BT /F1 7.5 Tf 1 1 1 rg {:.1} {:.1} Td (Total) Tj ET\n",
+                    40.0 + (ncols - 1) as f32 * cw,
+                    y + 1.0
+                ));
+                y -= 16.0;
+                for (ri, rl) in ct.row_labels.iter().take(10).enumerate() {
+                    stream.push_str(&format!(
+                        "BT /F1 7.5 Tf 0.15 0.18 0.16 rg 40 {:.1} Td ({}) Tj ET\n",
+                        y,
+                        pdf_escape(rl)
+                    ));
+                    for ci in 0..ct.col_labels.len().min(5) {
+                        stream.push_str(&format!(
+                            "BT /F1 7.5 Tf 0.25 0.3 0.28 rg {:.1} {:.1} Td ({:.1}) Tj ET\n",
+                            40.0 + (ci + 1) as f32 * cw,
+                            y,
+                            ct.matrix[ri][ci]
+                        ));
+                    }
+                    stream.push_str(&format!(
+                        "BT /F1 7.5 Tf {ar:.3} {ag:.3} {ab:.3} rg {:.1} {:.1} Td ({:.1}) Tj ET\n",
+                        40.0 + (ncols - 1) as f32 * cw,
+                        y,
+                        ct.row_totals[ri]
+                    ));
+                    y -= 13.0;
+                }
+                stream.push_str(&format!(
+                    "BT /F1 8 Tf {ar:.3} {ag:.3} {ab:.3} rg 40 {y:.1} Td (Grand Total: {:.2}) Tj ET\n",
+                    ct.grand_total
+                ));
+                y -= 18.0;
+            }
+        }
     }
 
-    // Detail table header
-    let max_cols = sheet.col_count.min(6).max(1);
-    let col_w = 540.0 / max_cols as f32;
-    stream.push_str(&format!("0.92 0.95 0.93 rg\n36 {:.1} 540 18 re f\n", y - 4.0));
-    for c in 0..max_cols {
-        let htxt = sheet.display_text(CellPos::new(c, 0));
-        stream.push_str(&format!(
-            "BT /F1 8.5 Tf 0.1 0.18 0.14 rg {:.1} {:.1} Td ({}) Tj ET\n",
-            40.0 + c as f32 * col_w,
-            y + 2.0,
-            pdf_escape(&htxt)
-        ));
-    }
-    y -= 20.0;
+    push_table_header(&mut stream, &mut y);
 
-    // Detail rows (capped neatly for single-page vector summary)
-    for (idx, &r) in rows.iter().take(28).enumerate() {
+    // Multi-page detail loop with repeating headers
+    for (idx, &r) in rows.iter().enumerate() {
         if y < 56.0 {
-            break;
+            pages_streams.push(std::mem::take(&mut stream));
+            y = 742.0;
+            push_table_header(&mut stream, &mut y);
         }
         if idx % 2 == 1 {
             stream.push_str(&format!("0.97 0.98 0.97 rg\n36 {:.1} 540 15 re f\n", y - 3.0));
@@ -370,24 +432,38 @@ pub fn render_vector_report_pdf(report: &ReportDef, sheet: &Sheet, rows: &[usize
         }
         y -= 15.0;
     }
+    pages_streams.push(stream);
 
-    // Footer
-    stream.push_str(&format!(
-        "BT /F1 7.5 Tf 0.45 0.5 0.48 rg 36 28 Td (Generated by Omabinder Vector Report Engine  |  {} rows) Tj ET\n",
-        rows.len()
+    // Build multi-page PDF 1.4 objects
+    let page_count = pages_streams.len();
+    let mut objs: Vec<String> = Vec::new();
+    let kids: Vec<String> = (0..page_count).map(|i| format!("{} 0 R", 4 + i * 2)).collect();
+    objs.push("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n".to_string());
+    objs.push(format!(
+        "2 0 obj << /Type /Pages /Kids [{}] /Count {} >> endobj\n",
+        kids.join(" "),
+        page_count
     ));
+    objs.push("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n".to_string());
 
-    let objs = [
-        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n".to_string(),
-        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n".to_string(),
-        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n".to_string(),
-        "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n".to_string(),
-        format!(
-            "5 0 obj << /Length {} >> stream\n{}endstream endobj\n",
-            stream.len(),
-            stream
-        ),
-    ];
+    for (i, mut pstream) in pages_streams.into_iter().enumerate() {
+        let page_obj = 4 + i * 2;
+        let content_obj = page_obj + 1;
+        pstream.push_str(&format!(
+            "BT /F1 7.5 Tf 0.45 0.5 0.48 rg 36 28 Td (Omabinder Vector Report  |  Page {} of {}  |  {} rows) Tj ET\n",
+            i + 1,
+            page_count,
+            rows.len()
+        ));
+        objs.push(format!(
+            "{page_obj} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_obj} 0 R >> endobj\n"
+        ));
+        objs.push(format!(
+            "{content_obj} 0 obj << /Length {} >> stream\n{}endstream endobj\n",
+            pstream.len(),
+            pstream
+        ));
+    }
 
     let mut pdf = Vec::from("%PDF-1.4\n".as_bytes());
     let mut offsets = vec![0usize];

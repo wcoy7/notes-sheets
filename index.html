@@ -861,6 +861,37 @@ omabinder --mcp             # stdio JSON-RPC 2.0 MCP server</code></pre>
         <a class="back-top" href="#top">↑ Back to top</a>
       </section>
 
+      <section id="live-share">
+        <h2>Live Share (E2E Co-Editing)</h2>
+        <p class="lead">
+          Collaborate in real time with colored remote cursors, peer avatar chips, typing
+          indicators, and Last-Write-Wins (LWW) cell sync — over your local network or an optional
+          blind Cloudflare Durable Object relay.
+        </p>
+        <ul class="clean">
+          <li>
+            <strong>End-to-End Encrypted:</strong> Every presence and edit frame is encrypted with
+            ChaCha20 + HMAC-SHA256 using your room key before leaving your device.
+          </li>
+          <li>
+            <strong>Direct LAN Host &amp; Join:</strong> Open <strong>File → Cloud Sync</strong> to
+            <strong>Host LAN</strong>, <strong>Join Room</strong>, or copy an invite link
+            (<code>omabinder://join/&lt;room&gt;#&lt;key&gt;</code>).
+          </li>
+          <li>
+            <strong>Cloudflare Workers Free Plan Relay:</strong> Deploy the included
+            <code>relay/cloudflare/</code> Worker with SQLite-backed Durable Objects and the
+            WebSocket Hibernation API (100,000 req/day free, 20:1 incoming message ratio, outgoing
+            broadcasts free, zero idle compute).
+          </li>
+        </ul>
+        <pre><code>cd relay/cloudflare
+npm install -g wrangler
+wrangler login
+wrangler deploy</code></pre>
+        <a class="back-top" href="#top">↑ Back to top</a>
+      </section>
+
       <section id="updates">
         <h2>16. Verified Automatic Updates</h2>
         <p class="lead">

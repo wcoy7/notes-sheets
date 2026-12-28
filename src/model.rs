@@ -347,6 +347,9 @@ pub struct Sheet {
     /// `Some` when this item is a note (a Markdown document) instead of a spreadsheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<crate::note::Note>,
+    /// `Some` when this item is a slide deck presentation instead of a spreadsheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<crate::deck::SlideDeck>,
     #[serde(skip)]
     pub values: HashMap<CellPos, Value>,
 }
@@ -439,6 +442,7 @@ impl Sheet {
             page_setup: PageSetup::default(),
             reports: Vec::new(),
             note: None,
+            deck: None,
             values: HashMap::new(),
         };
         sheet.recalc();
@@ -578,9 +582,16 @@ impl Sheet {
         self.note.is_some()
     }
 
+    pub fn is_deck(&self) -> bool {
+        self.deck.is_some()
+    }
+
     pub fn preview_text(&self) -> String {
         if let Some(note) = &self.note {
             return note.preview();
+        }
+        if let Some(deck) = &self.deck {
+            return deck.preview_text();
         }
         let mut parts = Vec::new();
         for r in 1..self.row_count.min(6) {

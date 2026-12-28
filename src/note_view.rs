@@ -694,9 +694,14 @@ pub(super) fn note_pane(s: &AppState) -> El {
         .child(qat_bar(s))
         .child(ribbon_tab_bar(s));
     let mut menu_top = QAT_H + TAB_BAR_H;
-    if s.active_tab_id == "file" && s.ribbon_mode != RibbonMode::Hidden {
-        pane = pane.child(ribbon_full_body(s));
-        menu_top += RIBBON_FULL_H;
+    if s.ribbon_mode != RibbonMode::Hidden {
+        if s.active_tab_id == "file" {
+            pane = pane.child(ribbon_full_body(s));
+            menu_top += RIBBON_FULL_H;
+        } else {
+            pane = pane.child(markdown_ribbon(s));
+            menu_top += RIBBON_FULL_H;
+        }
     }
     pane = pane
         .child(note_toolbar(s))
@@ -706,4 +711,144 @@ pub(super) fn note_pane(s: &AppState) -> El {
         pane = pane.child(el().w_full().h_full().absolute(0.0, menu_top).child(menu));
     }
     pane
+}
+
+/// Context-aware Markdown ribbon bar shown when editing a note.
+fn markdown_ribbon(s: &AppState) -> El {
+    let source = s.note.source.is_some();
+    row()
+        .key("markdown-ribbon")
+        .w_full()
+        .h(RIBBON_FULL_H)
+        .px(10.0)
+        .py(4.0)
+        .gap(8.0)
+        .items_center()
+        .fill(c_ribbon_bg())
+        .border_sides([0.0, 0.0, 1.0, 0.0], c_border())
+        .child(ribbon_group(
+            "Headings",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-h1", &icons::DOC_TEXT, "Heading 1", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Heading(1), tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-h2", &icons::DOC_TEXT, "Heading 2", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Heading(2), tx)),
+                        ),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-h3", &icons::DOC_TEXT, "Heading 3", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Heading(3), tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-body", &icons::ALIGN_LEFT, "Body Text", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Paragraph, tx)),
+                        ),
+                ),
+        ))
+        .child(ribbon_group(
+            "Format",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-bold", &icons::DOC_TEXT, "Bold", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_toggle_mark(Mark::Bold, tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-italic", &icons::COMPOSE, "Italic", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_toggle_mark(Mark::Italic, tx)),
+                        ),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-code", &icons::COMPOSE, "Inline Code", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_toggle_mark(Mark::Code, tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-clear", &icons::ERASER, "Clear Style", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_clear_formatting(tx)),
+                        ),
+                ),
+        ))
+        .child(ribbon_group(
+            "Blocks",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-ul", &icons::ALIGN_LEFT, "Bullet List", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Bullet(0), tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-ol", &icons::ALIGN_LEFT, "Number List", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Numbered(0), tx)),
+                        ),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-quote", &icons::DOC_TEXT, "Quote", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Quote, tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-codeblock", &icons::DOC_TEXT, "Code Block", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_set_block(Block::Code, tx)),
+                        ),
+                )
+                .child(
+                    ribbon_large_btn("rb-md-img", &icons::UPLOAD, "Image", false)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.note_pick_image(tx)),
+                ),
+        ))
+        .child(ribbon_group(
+            "Markdown",
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(
+                    ribbon_large_btn(
+                        "rb-md-source",
+                        &icons::DOC_TEXT,
+                        if source { "Rich View" } else { "Source" },
+                        source,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.note_toggle_source(tx)),
+                )
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(
+                            ribbon_small_btn("rb-md-copy", &icons::COPY, "Copy MD", false)
+                                .on_press(|s: &mut AppState, tx: &mut Tx| s.note_copy_markdown(tx)),
+                        )
+                        .child(
+                            ribbon_small_btn("rb-md-export", &icons::DOWNLOAD, "Export .md", false)
+                                .on_press(|s: &mut AppState| s.note_export()),
+                        ),
+                )
+                .child(
+                    ribbon_large_btn("rb-md-import", &icons::FOLDER, "Import .md", false)
+                        .on_press(|s: &mut AppState| s.note_import()),
+                ),
+        ))
 }

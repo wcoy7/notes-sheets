@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod deck;
+mod deck_state;
 mod datasource;
 mod excel;
 mod formula;
@@ -121,6 +123,32 @@ fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         return false;
+    }
+
+    // Full-screen presentation mode captures navigation keys.
+    if s.active_is_deck() && s.deck.presenting {
+        match &ev.key {
+            Key::Escape => { s.deck_stop_present(); return true; }
+            Key::Right | Key::Down => { s.deck_next_slide(); return true; }
+            Key::Left | Key::Up => { s.deck_prev_slide(); return true; }
+            Key::Text(t) if t == " " => { s.deck_next_slide(); return true; }
+            _ => return false,
+        }
+    }
+
+    // A presentation handles its own text fields; keep app-wide shortcuts active.
+    if s.active_is_deck() && !s.show_backstage && !s.show_report_writer && !s.show_file_new_modal && !s.show_new_folder_modal {
+        if ev.mods.cmd {
+            match &ev.key {
+                Key::Command(c) if *c == 'k' => { s.open_command_palette(tx); return true; }
+                Key::Command(c) if *c == 'n' => { s.new_sheet(); return true; }
+                Key::Command(c) if *c == 's' => { s.save_now(); return true; }
+                _ => {}
+            }
+        }
+        if !matches!(ev.key, Key::Escape) {
+            return false;
+        }
     }
 
     // A note handles its own keys; outside its text field, only app-wide shortcuts apply.
@@ -654,7 +682,7 @@ fn main() {
         }),
         poll: Some(|s, _t, _tx| {
             let theme_changed = platform::take_omarchy_theme_changed();
-            s.poll_sync() | s.poll_updater() | theme_changed | s.note_poll()
+            s.poll_sync() | s.poll_updater() | theme_changed | s.note_poll() | s.deck_poll()
         }),
         on_key: Some(handle_key),
         ..AppSpec::new("Omabinder", (1080.0, 700.0), AppState::default, ui::view)

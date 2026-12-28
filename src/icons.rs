@@ -534,3 +534,15 @@ pub static HELP_CIRCLE: Icon = Icon {
     view: 24.0,
     body: r#"<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.1-2.4 3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16.9" r="0.95" fill="currentColor"/>"#,
 };
+
+pub static PLAY: Icon = Icon {
+    name: "ns-play",
+    view: 24.0,
+    body: r#"<polygon points="6,4 20,12 6,20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>"#,
+};
+
+pub static SLIDES: Icon = Icon {
+    name: "ns-slides",
+    view: 24.0,
+    body: r#"<rect x="3" y="4" width="18" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="12" y1="16.5" x2="12" y2="20" stroke="currentColor" stroke-width="1.6"/><line x1="8" y1="20" x2="16" y2="20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>"#,
+};

@@ -226,6 +226,7 @@ pub enum NewItemKind {
     Note,
     Sheet,
     Report,
+    Deck,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,6 +396,7 @@ pub struct AppState {
     pub ds_pass_edit: TextEdit,
     /// The open note's editor.
     pub note: crate::note_state::NoteSession,
+    pub deck: crate::deck_state::DeckSession,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -569,8 +571,10 @@ impl Default for AppState {
             ds_user_edit: TextEdit::new(""),
             ds_pass_edit: TextEdit::new(""),
             note: crate::note_state::NoteSession::default(),
+            deck: crate::deck_state::DeckSession::default(),
         };
         st.note_reload();
+        st.deck_reload();
         st
     }
 }
@@ -714,8 +718,10 @@ impl AppState {
             ds_user_edit: TextEdit::new(""),
             ds_pass_edit: TextEdit::new(""),
             note: crate::note_state::NoteSession::default(),
+            deck: crate::deck_state::DeckSession::default(),
         };
         st.note_reload();
+        st.deck_reload();
         st
     }
 
@@ -3313,10 +3319,12 @@ impl AppState {
         let title = self.workbook.active().title.clone();
         self.title_edit = TextEdit::new(title);
         self.note_reload();
+        self.deck_reload();
     }
 
     pub fn sync_title_to_model(&mut self) {
         self.note_commit();
+        self.deck_commit();
         let t = self.title_edit.text.trim().to_string();
         if !t.is_empty() && t != self.workbook.active().title {
             self.workbook.active_mut().title = t;
@@ -3621,7 +3629,7 @@ impl AppState {
         match kind {
             NewItemKind::Sheet => {
                 self.push_undo();
-                let n = self.workbook.sheets.iter().filter(|s| !s.is_note()).count() + 1;
+                let n = self.workbook.sheets.iter().filter(|s| !s.is_note() && !s.is_deck()).count() + 1;
                 let title = if raw_name.is_empty() {
                     format!("Untitled Sheet {n}")
                 } else {
@@ -3669,6 +3677,28 @@ impl AppState {
                         rep.title = raw_name;
                     }
                 }
+                self.persist();
+            }
+            NewItemKind::Deck => {
+                self.push_undo();
+                let n = self.workbook.sheets.iter().filter(|s| s.is_deck()).count() + 1;
+                let title = if raw_name.is_empty() {
+                    if n == 1 {
+                        "Untitled Presentation".to_string()
+                    } else {
+                        format!("Untitled Presentation {n}")
+                    }
+                } else {
+                    raw_name
+                };
+                let id = self.workbook.add_sheet(title);
+                if let Some(sheet) = self.workbook.sheets.iter_mut().find(|s| s.id == id) {
+                    sheet.deck = Some(crate::deck::SlideDeck::new());
+                    sheet.cells.clear();
+                }
+                self.active_tab_id = "home".into();
+                self.sync_editors_from_active();
+                self.deck_reload();
                 self.persist();
             }
         }

@@ -11,6 +11,8 @@ use rune::tok::{Family, OpticalSize, TextStyle};
 use rune::{Color, Cx, El, LineCap, Path, ScrollSpec, Shape, canvas, col, el, icon, row, text, text_input};
 #[path = "note_view.rs"]
 mod note_view;
+#[path = "deck_view.rs"]
+mod deck_view;
 
 use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
@@ -207,12 +209,24 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         return root;
     }
 
+    if s.active_is_deck() && s.deck.presenting {
+        root = root.child(deck_view::deck_present_overlay(s));
+        return root;
+    }
+
     if s.sidebar_visible() {
         root = root.child(sidebar(s));
     }
 
     let note_active = s.active_is_note();
-    root = root.child(if note_active { note_view::note_pane(s) } else { main_pane(s) });
+    let deck_active = s.active_is_deck();
+    root = root.child(if deck_active {
+        deck_view::deck_pane(s)
+    } else if note_active {
+        note_view::note_pane(s)
+    } else {
+        main_pane(s)
+    });
 
     // Floating Mini Toolbar on multi-cell range selection (DevExpress Bars)
     let (sel_a, sel_b) = s.selected_bounds();
@@ -874,38 +888,69 @@ fn qat_bar(s: &AppState) -> El {
 
 fn ribbon_tab_bar(s: &AppState) -> El {
     let mut tabs = row().gap(2.0).items_end().h_full();
-    for tab in s.ribbon_config.tabs.iter().filter(|t| t.visible) {
-        let active = s.active_tab_id == tab.id;
-        let tid = tab.id.clone();
-        let kt = match tab.id.as_str() {
-            "file" => Some("F"),
-            "home" => Some("H"),
-            "insert" => Some("N"),
-            "formulas" => Some("M"),
-            "data" => Some("D"),
-            "view" => Some("V"),
-            _ => None,
-        };
-        let mut t_el = row()
-            .key(format!("ribbon-tab-{}", tab.id))
-            .h(TAB_BAR_H - 1.0)
-            .px(if s.show_keytips { 9.0 } else { 13.0 })
-            .gap(4.0)
-            .center()
-            .fill(if active { c_ribbon_bg() } else { Color::TRANSPARENT })
-            .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
-            .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(tid.clone()));
-        if s.show_keytips {
-            if let Some(letter) = kt {
-                t_el = t_el.child(keytip_badge_inline(letter.into()));
-            }
+    let custom_tabs: Option<&[(&str, &str)]> = if s.active_is_deck() {
+        Some(&[("file", "File"), ("home", "Slides"), ("design", "Design"), ("view", "View")])
+    } else if s.active_is_note() {
+        Some(&[("file", "File"), ("home", "Format"), ("insert", "Insert"), ("markdown", "Markdown"), ("view", "View")])
+    } else {
+        None
+    };
+    if let Some(items) = custom_tabs {
+        for (id, label) in items {
+            let active = s.active_tab_id == *id
+                || (*id == "home" && s.active_tab_id != "file" && !items.iter().any(|(k, _)| *k == s.active_tab_id));
+            let tid = (*id).to_string();
+            tabs = tabs.child(
+                row()
+                    .key(format!("ribbon-tab-{id}"))
+                    .h(TAB_BAR_H - 1.0)
+                    .px(13.0)
+                    .gap(4.0)
+                    .center()
+                    .fill(if active { c_ribbon_bg() } else { Color::TRANSPARENT })
+                    .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
+                    .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(tid.clone()))
+                    .child(
+                        text(*label)
+                            .font(ui_style(11.8, if active { 600.0 } else { 500.0 }, false, false))
+                            .color(if active { c_accent_text() } else { c_chrome_text() }),
+                    ),
+            );
         }
-        t_el = t_el.child(
-            text(tab.label.clone())
-                .font(ui_style(11.8, if active { 600.0 } else { 500.0 }, false, false))
-                .color(if active { c_accent_text() } else { c_chrome_text() })
-        );
-        tabs = tabs.child(t_el);
+    } else {
+        for tab in s.ribbon_config.tabs.iter().filter(|t| t.visible) {
+            let active = s.active_tab_id == tab.id;
+            let tid = tab.id.clone();
+            let kt = match tab.id.as_str() {
+                "file" => Some("F"),
+                "home" => Some("H"),
+                "insert" => Some("N"),
+                "formulas" => Some("M"),
+                "data" => Some("D"),
+                "view" => Some("V"),
+                _ => None,
+            };
+            let mut t_el = row()
+                .key(format!("ribbon-tab-{}", tab.id))
+                .h(TAB_BAR_H - 1.0)
+                .px(if s.show_keytips { 9.0 } else { 13.0 })
+                .gap(4.0)
+                .center()
+                .fill(if active { c_ribbon_bg() } else { Color::TRANSPARENT })
+                .hover(if active { c_ribbon_bg() } else { c_chrome_hover() })
+                .on_press(move |s: &mut AppState| s.set_ribbon_tab_id(tid.clone()));
+            if s.show_keytips {
+                if let Some(letter) = kt {
+                    t_el = t_el.child(keytip_badge_inline(letter.into()));
+                }
+            }
+            t_el = t_el.child(
+                text(tab.label.clone())
+                    .font(ui_style(11.8, if active { 600.0 } else { 500.0 }, false, false))
+                    .color(if active { c_accent_text() } else { c_chrome_text() })
+            );
+            tabs = tabs.child(t_el);
+        }
     }
 
     // Dynamic Contextual Tabs (DevExpress Bars style: tinted top-bar accent!)
@@ -4922,6 +4967,7 @@ fn file_new_modal(s: &AppState) -> El {
         (NewItemKind::Note, "Note", &icons::DOC_TEXT),
         (NewItemKind::Sheet, "Sheet", &icons::COMPOSE),
         (NewItemKind::Report, "Report", &icons::PRINT),
+        (NewItemKind::Deck, "Slides", &icons::SLIDES),
     ];
     let mut type_row = row().grow(1.0).gap(6.0);
     for (kind, label, ic) in type_options {
@@ -4952,11 +4998,12 @@ fn file_new_modal(s: &AppState) -> El {
         NewItemKind::Note => "Untitled Note",
         NewItemKind::Sheet => "Untitled Sheet",
         NewItemKind::Report => "Untitled Report",
+        NewItemKind::Deck => "Untitled Presentation",
     };
 
     let card = col()
         .key("file-new-modal")
-        .w(460.0)
+        .w(520.0)
         .padding(20.0)
         .gap(14.0)
         .radius(14.0)

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.wcoy7.omabinder",
   "name": "Omabinder",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "author": "wcoy7",
   "license": "MIT",
   "description": "Bar widget that launches Omabinder, your notes, spreadsheets and reports for Omarchy",

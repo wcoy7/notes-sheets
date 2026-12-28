@@ -2,6 +2,26 @@
 
 All notable changes to Omabinder are documented in this file.
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- **Crystal Reports parity Phases 1–3** (`src/report.rs`, `src/report_engine.rs`, `src/report_ui.rs`):
+  - Multi-level nested grouping (`GroupSpec` / `build_nested_groups`).
+  - Stateful Running Totals (`RunningTotalDef` / `eval_running_totals`, reset on group/page/never).
+  - Section pagination & conditional formatting flags (`keep_together`, `new_page_before`, `new_page_after`, `suppress_blank`, `can_grow`, `suppress_if`, positive/negative colors).
+  - **Cross-Tab** matrix control & engine with row/column/grand totals.
+  - **Embedded Subreports** (`ReportControlKind::Subreport` / `filter_subreport_rows`).
+  - **UDM-backed SQL JOIN builder** (`suggest_joins_from_udm` / `build_joined_sql`).
+  - **Snap-to-grid coordinate controls** (`←` `→` `↑` `↓`, `W−`, `W+`).
+- **Multi-page Vector PDF 1.4 Report Exporter** (`render_vector_report_pdf`) with repeating table headers, `Page X of Y` footers, vector 1D/2D barcodes, and vector Cross-Tab matrices.
+- **Live preview & HTML export rendering** for Cross-Tabs, Subreports, Running Totals, nested groups, and SQL JOINs.
+- **Hyprland native OS fullscreen hook** (`hyprctl dispatch fullscreen 0`) wired into Slide Deck presentation mode.
+- **Cross-platform tray & macOS Hide-from-Dock helper** (`src/tray.rs`) using `plutil` (`LSUIElement`) without `unsafe`.
+- **macOS Gatekeeper docs:** Documented `xattr -d` / `xattr -dr` quarantine removal in `README.md` and `gh-pages`.
+
+### Fixed
+- **GitHub CodeQL alerts (#1–#4):** Added `permissions: contents: read` to `.github/workflows/test.yml` and replaced literal empty password strings in the SQLite unit test in `src/datasource.rs`.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

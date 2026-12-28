@@ -20,6 +20,7 @@ The original concept comes from Taylor at Laravel and the [Laravel Tables](https
 - **Spell Checker & Binder Tools** — Pure-Rust Damerau-Levenshtein spell checker (with optional system dictionary loading), full-text search across every item type, **File → About**, and full binder JSON backup & restore.
 - **Cloud Folder Sync** — Local-first 3-way sync with Nextcloud, Syncthing, Dropbox, Google Drive, OneDrive, and others, plus a configurable **Shared Folder Name** in **File → Cloud Sync**.
 - **AI Agents, Skills & MCP** — Auto-detects installed CLI agents (`claude`, `codex`, `gemini`, `aider`, `opencode`, `llm`, `ollama`), bundles [`skills/omabinder/SKILL.md`](skills/omabinder/SKILL.md), and exposes a headless CLI + JSON-RPC 2.0 MCP server over stdio.
+- **Live Share (E2E Co-Editing)** — Real-time peer presence, distinct colored cursors/avatar chips, typing indicators, LWW cell sync over LAN (`Host LAN` / `Join Room` in **File → Cloud Sync**), invite links (`omabinder://join/<room>#<key>`), and an optional blind **Cloudflare Durable Object WebSocket Hibernation relay** (`relay/cloudflare/`) that runs on the Cloudflare Workers Free plan. Every frame is ChaCha20 + HMAC-SHA256 encrypted before leaving your device.
 - **Built for Omarchy (plus macOS & Windows)** — Live-follows your Omarchy theme, tiles cleanly in Hyprland (`class:omabinder`), uses the XDG portal file picker and `wl-copy`/`wl-paste`, stores data in OS-native paths on Linux/macOS/Windows, and includes an optional Omarchy bar widget plugin.
 
 ## AI, Skills & MCP

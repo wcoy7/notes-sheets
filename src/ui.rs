@@ -1001,9 +1001,35 @@ fn qat_bar(s: &AppState) -> El {
         )
         .child(icon(&icons::CHEVRON_DOWN, 10.5).color(c_chrome_muted()));
 
-    let right = row()
-        .gap(4.0)
-        .items_center()
+    let mut right = row().gap(4.0).items_center();
+    let active_peers = s.collab.active_peers_on_sheet(s.workbook.active().id);
+    if !active_peers.is_empty() {
+        let mut chips = row().gap(3.0).items_center().mr(4.0);
+        for p in active_peers.iter().take(4) {
+            let initial = p.name.chars().next().unwrap_or('?').to_ascii_uppercase().to_string();
+            chips = chips.child(
+                el()
+                    .key(format!("peer-chip-{}", p.user_id))
+                    .w(20.0)
+                    .h(20.0)
+                    .center()
+                    .radius(10.0)
+                    .fill(Color::srgb(p.color))
+                    .label(format!(
+                        "{}{}",
+                        p.name,
+                        if p.typing { " (typing…)" } else { "" }
+                    ))
+                    .child(
+                        text(initial)
+                            .font(ui_style(10.0, 700.0, false, false))
+                            .color(Color::srgb(0xFFFFFF)),
+                    ),
+            );
+        }
+        right = right.child(chips);
+    }
+    right = right
         .child(search_pill)
         .child(radial_btn)
         .child(theme_btn)
@@ -7716,6 +7742,152 @@ fn backstage_view(s: &AppState) -> El {
                     text("Cloud Folder Sync")
                         .font(ui_style(22.0, 700.0, false, false))
                         .color(c_text_primary()),
+                )
+                .child(
+                    col()
+                        .w_full()
+                        .padding(16.0)
+                        .gap(8.0)
+                        .radius(10.0)
+                        .fill(c_ribbon_bg())
+                        .border(1.0, c_border())
+                        .child(
+                            text(format!(
+                                "Live Share (E2E Co-Editing)  ·  {}",
+                                match &s.collab.status {
+                                    crate::collab::CollabStatus::Offline => "Offline".into(),
+                                    crate::collab::CollabStatus::Hosting(a) => format!("Hosting at {a}"),
+                                    crate::collab::CollabStatus::Connected(a) => format!("Connected to {a}"),
+                                    crate::collab::CollabStatus::Error(e) => format!("Error: {e}"),
+                                }
+                            ))
+                            .font(ui_style(13.5, 650.0, false, false))
+                            .color(c_text_primary()),
+                        )
+                        .child(
+                            text("Share colored cursors and live edits over LAN or your free-tier Cloudflare Durable Object relay (relay/cloudflare/). All frames are ChaCha20 + HMAC-SHA256 encrypted.")
+                                .font(ui_style(11.0, 450.0, false, false))
+                                .color(c_text_muted()),
+                        )
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .child(
+                                    row()
+                                        .w(120.0)
+                                        .h(28.0)
+                                        .px(8.0)
+                                        .items_center()
+                                        .radius(6.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .child(
+                                            text_input(&s.collab_name, ui_style(11.8, 450.0, false, false))
+                                                .key("collab-name")
+                                                .single_line()
+                                                .w_full()
+                                                .color(c_text_primary())
+                                                .placeholder("Your name", c_text_muted())
+                                                .label("Display name")
+                                                .on_edit(|s: &mut AppState| &mut s.collab_name),
+                                        ),
+                                )
+                                .child(
+                                    row()
+                                        .grow(1.0)
+                                        .h(28.0)
+                                        .px(8.0)
+                                        .items_center()
+                                        .radius(6.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .child(
+                                            text_input(&s.collab_host_addr, ui_style(11.8, 450.0, false, true))
+                                                .key("collab-addr")
+                                                .single_line()
+                                                .w_full()
+                                                .color(c_text_primary())
+                                                .placeholder("host:47890", c_text_muted())
+                                                .label("Host address")
+                                                .on_edit(|s: &mut AppState| &mut s.collab_host_addr),
+                                        ),
+                                )
+                                .child(
+                                    row()
+                                        .grow(1.0)
+                                        .h(28.0)
+                                        .px(8.0)
+                                        .items_center()
+                                        .radius(6.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .child(
+                                            text_input(&s.collab_room_key, ui_style(11.8, 450.0, false, false))
+                                                .key("collab-key")
+                                                .single_line()
+                                                .w_full()
+                                                .color(c_text_primary())
+                                                .placeholder("Room key / passphrase…", c_text_muted())
+                                                .label("Room key")
+                                                .on_edit(|s: &mut AppState| &mut s.collab_room_key),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .child(
+                                    el()
+                                        .key("collab-host-btn")
+                                        .h(26.0)
+                                        .px(10.0)
+                                        .center()
+                                        .radius(6.0)
+                                        .fill(c_accent_pill())
+                                        .hover(c_hover())
+                                        .on_press(|s: &mut AppState| s.start_collab_host())
+                                        .child(text("Host LAN").font(ui_style(11.2, 650.0, false, false)).color(c_accent_text())),
+                                )
+                                .child(
+                                    el()
+                                        .key("collab-join-btn")
+                                        .h(26.0)
+                                        .px(10.0)
+                                        .center()
+                                        .radius(6.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .hover(c_hover())
+                                        .on_press(|s: &mut AppState| s.join_collab_room())
+                                        .child(text("Join Room").font(ui_style(11.2, 600.0, false, false)).color(c_text_primary())),
+                                )
+                                .child(
+                                    el()
+                                        .key("collab-invite-btn")
+                                        .h(26.0)
+                                        .px(10.0)
+                                        .center()
+                                        .radius(6.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .hover(c_hover())
+                                        .on_press(|s: &mut AppState| s.copy_collab_invite())
+                                        .child(text("Copy Invite").font(ui_style(11.2, 600.0, false, false)).color(c_text_primary())),
+                                )
+                                .child(
+                                    el()
+                                        .key("collab-stop-btn")
+                                        .h(26.0)
+                                        .px(10.0)
+                                        .center()
+                                        .radius(6.0)
+                                        .fill(c_canvas_bg())
+                                        .border(1.0, c_border())
+                                        .hover(c_hover())
+                                        .on_press(|s: &mut AppState| s.stop_collab())
+                                        .child(text("Stop").font(ui_style(11.2, 600.0, false, false)).color(c_text_secondary())),
+                                ),
+                        ),
                 )
                 .child(
                     col()

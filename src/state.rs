@@ -311,6 +311,11 @@ pub struct AppState {
     pub calendar_new_time: TextEdit,
     pub canvas_new_note: TextEdit,
     pub backup_passphrase: TextEdit,
+    pub collab: crate::collab::CollabSession,
+    pub collab_name: TextEdit,
+    pub collab_host_addr: TextEdit,
+    pub collab_room_key: TextEdit,
+    pub collab_waker: Option<rune::Waker>,
     pub ribbon_mode: RibbonMode,
     pub ribbon_tab: RibbonTab,
     pub active_tab_id: String,
@@ -508,6 +513,11 @@ impl Default for AppState {
             calendar_new_time: TextEdit::new(""),
             canvas_new_note: TextEdit::new(""),
             backup_passphrase: TextEdit::new(""),
+            collab: crate::collab::CollabSession::default(),
+            collab_name: TextEdit::new("Me"),
+            collab_host_addr: TextEdit::new(&format!("127.0.0.1:{}", crate::collab::DEFAULT_LAN_PORT)),
+            collab_room_key: TextEdit::new(""),
+            collab_waker: None,
             ribbon_mode: prefs.ribbon_mode,
             ribbon_tab: prefs.ribbon_tab,
             active_tab_id: prefs.active_tab_id,
@@ -670,6 +680,11 @@ impl AppState {
             calendar_new_time: TextEdit::new(""),
             canvas_new_note: TextEdit::new(""),
             backup_passphrase: TextEdit::new(""),
+            collab: crate::collab::CollabSession::default(),
+            collab_name: TextEdit::new("Me"),
+            collab_host_addr: TextEdit::new(&format!("127.0.0.1:{}", crate::collab::DEFAULT_LAN_PORT)),
+            collab_room_key: TextEdit::new(""),
+            collab_waker: None,
             ribbon_mode: RibbonMode::Full,
             ribbon_tab: RibbonTab::Home,
             active_tab_id: "home".into(),
@@ -2281,6 +2296,161 @@ impl AppState {
         self.status_toast = Some(format!("Restored encrypted backup from {}", path.display()));
     }
 
+    pub fn start_collab_host(&mut self) {
+        let key = self.collab_room_key.text.trim().to_string();
+        if key.is_empty() {
+            self.status_toast = Some("Enter a room passphrase/key first.".into());
+            return;
+        }
+        let Some(waker) = self.collab_waker.clone() else {
+            self.status_toast = Some("Collab waker not initialized.".into());
+            return;
+        };
+        let name = self.collab_name.text.trim();
+        if !name.is_empty() {
+            self.collab.display_name = name.to_string();
+        }
+        let bind = format!("0.0.0.0:{}", crate::collab::DEFAULT_LAN_PORT);
+        match crate::collab::start_lan_host(&bind, key, waker) {
+            Ok((handle, addr)) => {
+                self.collab.handle = Some(handle);
+                self.collab.status = crate::collab::CollabStatus::Hosting(addr.clone());
+                self.status_toast = Some(format!("Live Share hosting on {addr}"));
+                self.broadcast_collab_presence(false);
+            }
+            Err(e) => {
+                self.collab.status = crate::collab::CollabStatus::Error(e.clone());
+                self.status_toast = Some(e);
+            }
+        }
+    }
+
+    pub fn join_collab_room(&mut self) {
+        let key = self.collab_room_key.text.trim().to_string();
+        let addr = self.collab_host_addr.text.trim().to_string();
+        if key.is_empty() || addr.is_empty() {
+            self.status_toast = Some("Enter both host address and room key.".into());
+            return;
+        }
+        let Some(waker) = self.collab_waker.clone() else {
+            self.status_toast = Some("Collab waker not initialized.".into());
+            return;
+        };
+        let name = self.collab_name.text.trim();
+        if !name.is_empty() {
+            self.collab.display_name = name.to_string();
+        }
+        match crate::collab::connect_lan_peer(&addr, key, waker) {
+            Ok(handle) => {
+                self.collab.handle = Some(handle);
+                self.collab.status = crate::collab::CollabStatus::Connected(addr.clone());
+                self.status_toast = Some(format!("Joined Live Share room at {addr}"));
+                self.broadcast_collab_presence(false);
+            }
+            Err(e) => {
+                self.collab.status = crate::collab::CollabStatus::Error(e.clone());
+                self.status_toast = Some(e);
+            }
+        }
+    }
+
+    pub fn stop_collab(&mut self) {
+        if let Some(h) = self.collab.handle.take() {
+            let _ = h.tx.send(crate::collab::CollabMsg::Leave {
+                user_id: self.collab.user_id.clone(),
+            });
+        }
+        self.collab.peers.clear();
+        self.collab.status = crate::collab::CollabStatus::Offline;
+        self.status_toast = Some("Live Share stopped.".into());
+    }
+
+    pub fn copy_collab_invite(&mut self) {
+        let room = self.collab_host_addr.text.trim();
+        let key = self.collab_room_key.text.trim();
+        if room.is_empty() || key.is_empty() {
+            self.status_toast = Some("Enter host address and room key first.".into());
+            return;
+        }
+        let link = crate::collab::format_invite_link(room, key);
+        if crate::platform::clipboard_write(&link) {
+            self.status_toast = Some("Copied E2E Live Share invite link.".into());
+        } else {
+            self.status_toast = Some(format!("Invite link: {link}"));
+        }
+    }
+
+    pub fn broadcast_collab_presence(&mut self, typing: bool) {
+        let Some(h) = self.collab.handle.as_ref() else { return };
+        let msg = crate::collab::CollabMsg::Presence(crate::collab::PeerPresence {
+            user_id: self.collab.user_id.clone(),
+            name: self.collab.display_name.clone(),
+            color: self.collab.color,
+            sheet_id: self.workbook.active().id,
+            cell: Some((self.active.col, self.active.row)),
+            text_cursor: None,
+            pointer: None,
+            typing,
+            last_seen_ms: crate::collab::now_ms(),
+        });
+        let _ = h.tx.send(msg);
+    }
+
+    pub fn poll_collab(&mut self) -> bool {
+        let mut events = Vec::new();
+        if let Some(h) = self.collab.handle.as_ref() {
+            while let Ok(ev) = h.rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        if events.is_empty() {
+            return false;
+        }
+        let mut dirty = false;
+        for ev in events {
+            match ev {
+                crate::collab::CollabEvent::Status(st) => {
+                    self.collab.status = st;
+                    dirty = true;
+                }
+                crate::collab::CollabEvent::Msg(msg) => {
+                    match msg {
+                        crate::collab::CollabMsg::Presence(mut p) => {
+                            if p.user_id != self.collab.user_id {
+                                p.last_seen_ms = crate::collab::now_ms();
+                                self.collab.peers.insert(p.user_id.clone(), p);
+                                dirty = true;
+                            }
+                        }
+                        crate::collab::CollabMsg::CellEdit(edit) => {
+                            if edit.user_id != self.collab.user_id {
+                                let k = (edit.sheet_id, edit.col, edit.row);
+                                let prev = self.collab.cell_clocks.get(&k);
+                                let wins = prev.is_none_or(|(ts, uid)| edit.wins_over(*ts, uid));
+                                if wins {
+                                    self.collab.cell_clocks.insert(k, (edit.ts, edit.user_id.clone()));
+                                    self.collab.lamport = self.collab.lamport.max(edit.ts + 1);
+                                    if let Some(sh) = self.workbook.sheets.iter_mut().find(|s| s.id == edit.sheet_id) {
+                                        sh.set_raw(CellPos::new(edit.col, edit.row), edit.raw);
+                                        sh.recalc();
+                                        dirty = true;
+                                    }
+                                }
+                            }
+                        }
+                        crate::collab::CollabMsg::Leave { user_id } => {
+                            if self.collab.peers.remove(&user_id).is_some() {
+                                dirty = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.collab.prune_stale(30_000);
+        dirty
+    }
+
     fn export_downloads_path(&self, filename: &str) -> Option<PathBuf> {
         let mut dir = downloads_dir()?;
         if !dir.exists() {
@@ -3351,6 +3521,7 @@ impl AppState {
     }
 
     pub fn start_online_templates(&mut self, waker: rune::Waker) {
+        self.collab_waker = Some(waker.clone());
         self.online_templates_handle = Some(crate::online_templates::start(waker));
     }
 

@@ -1,0 +1,15 @@
+{
+  "name": "omabinder-live-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blind end-to-end encrypted WebSocket relay for Omabinder Live Share (Cloudflare Durable Objects + WebSocket Hibernation).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.7.0",
+    "wrangler": "^3.100.0"
+  }
+}

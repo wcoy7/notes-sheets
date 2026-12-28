@@ -8,13 +8,33 @@ The original concept comes from Taylor at Laravel and the [Laravel Tables](https
 
 ## Key Features
 
-- **Rich Markdown Notes** — Headings, lists, quotes, code blocks, links, font/color controls, inline images, live Markdown source view, and `.md` import/export.
+- **Rich Markdown Notes** — Headings, lists, quotes, code blocks, tables, task checklists (`- [ ]` / `- [x]`), font/color controls, inline images, live Markdown source view, context-aware ribbon, spell check, and `.md` / `.html` export.
 - **Spreadsheets & Formulas** — Fast native grid with 75+ Excel-compatible functions, interactive formula point mode, cycle detection, AutoFilter, row grouping, conditional formatting, and data validation.
+- **Slide Decks (Presentations)** — 4 layouts (`Title`, `Bullets`, `Two Col`, `Blank`), 5 themes, slide thumbnail rail, speaker notes drawer, context-aware **Presentation** ribbon, full-screen presenter mode, and standalone HTML slideshow export.
+- **Flash Cards** — Dual-sided Front/Back editor, card reorder, shuffle, interactive flip study mode (`Space`/`Enter` to flip, `Left`/`Right` to navigate), `Got It` / `Again` scoring, and CSV/TSV import & export.
+- **10 Pure-Rust Barcodes** — Code 39, Code 128-B, QR Code, EAN-13, UPC-A, ITF-14, Codabar, Data Matrix, PDF417, and Aztec Code across spreadsheet formulas, Report Writer (live preview + inline `<svg>` HTML export), and Markdown fenced blocks.
 - **Live Charts** — Donut, Grouped, Bar, H-Bar, Line, and Share charts that update live as cells change.
 - **Banded Report Writer & SQL** — Design, Preview, and SQL modes with 5 templates, aggregations, embedded charts, and printable HTML/JSON export.
 - **Data Sources & File Imports** — SQLite, PostgreSQL, MySQL, SQL Server, optional ODBC, REST/JSON/CSV, Excel (`.xlsx`/`.xls`), Apple Numbers (`.numbers`), and QFX/OFX bank statements.
+- **Online Templates** — Browse and install community templates from the [`templates` branch](https://github.com/wcoy7/omabinder/tree/templates) inside **File → Templates**, and publish your own via Pull Request.
+- **Spell Checker & Binder Tools** — Pure-Rust Damerau-Levenshtein spell checker (with optional system dictionary loading), full-text search across every item type, **File → About**, and full binder JSON backup & restore.
 - **Cloud Folder Sync** — Local-first 3-way sync with Nextcloud, Syncthing, Dropbox, Google Drive, OneDrive, and others, plus a configurable **Shared Folder Name** in **File → Cloud Sync**.
-- **Built for Omarchy** — Live-follows your Omarchy theme, tiles cleanly in Hyprland (`class:omabinder`), uses the XDG portal file picker and `wl-copy`/`wl-paste`, and includes an optional bar widget plugin.
+- **AI Agents, Skills & MCP** — Auto-detects installed CLI agents (`claude`, `codex`, `gemini`, `aider`, `opencode`, `llm`, `ollama`), bundles [`skills/omabinder/SKILL.md`](skills/omabinder/SKILL.md), and exposes a headless CLI + JSON-RPC 2.0 MCP server over stdio.
+- **Built for Omarchy (plus macOS & Windows)** — Live-follows your Omarchy theme, tiles cleanly in Hyprland (`class:omabinder`), uses the XDG portal file picker and `wl-copy`/`wl-paste`, stores data in OS-native paths on Linux/macOS/Windows, and includes an optional Omarchy bar widget plugin.
+
+## AI, Skills & MCP
+
+Omabinder connects cleanly to whichever AI agent you already have installed on **Omarchy (Linux)**, **macOS**, or **Windows**:
+
+- **In-app:** Open **File → Options & Theme → AI Agents & Skills** to pick a detected CLI agent, run prompts with your active Note, Sheet, Slide Deck, or Flash Cards as context, or click **Install Skill (SKILL.md)**.
+- **Install the bundled skill:** Writes [`skills/omabinder/SKILL.md`](skills/omabinder/SKILL.md) to `~/.agents/skills/omabinder/SKILL.md` so any agent immediately knows every document type, formula, barcode format, data path, and template schema.
+
+```sh
+omabinder --agents          # list detected AI CLI agents (JSON)
+omabinder --install-skill   # install SKILL.md into ~/.agents/skills/omabinder/
+omabinder --list            # list all binder items (JSON)
+omabinder --mcp             # start stdio MCP server (list/read/create/spell-check)
+```
 
 ---
 

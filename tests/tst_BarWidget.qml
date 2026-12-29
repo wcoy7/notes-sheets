@@ -25,9 +25,19 @@ TestCase {
 
   function test_label_falls_back_when_no_setting_is_present() {
     const instance = createTemporaryObject(widget, testCase)
+    compare(instance.showIcon, true)
     compare(instance.label, "Omabinder")
     compare(instance.tooltip, "Open Omabinder")
     compare(instance.clickCommand, "omabinder")
+  }
+
+  function test_show_icon_reads_the_setting() {
+    const instance = createTemporaryObject(widget, testCase, {
+      settings: {
+        showIcon: false
+      }
+    })
+    compare(instance.showIcon, false)
   }
 
   function test_label_reads_the_setting() {

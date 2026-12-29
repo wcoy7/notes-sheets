@@ -19,11 +19,19 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
+      "showIcon": true,
       "label": "Omabinder",
       "tooltip": "Open Omabinder",
       "onClick": "omabinder"
     },
     "schema": [
+      {
+        "key": "showIcon",
+        "type": "boolean",
+        "label": "Show icon",
+        "description": "Show the Omabinder icon instead of the text label.",
+        "defaultValue": true
+      },
       {
         "key": "label",
         "type": "string",

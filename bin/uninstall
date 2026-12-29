@@ -10,8 +10,8 @@ rm -f "${BINDIR}/omabinder" \
   "${DATADIR}/applications/omabinder.desktop" \
   "${DATADIR}/icons/hicolor/512x512/apps/omabinder.png"
 
-if command -v update-desktop-database >/dev/null 2>&1; then
-  update-desktop-database -q "${DATADIR}/applications" 2>/dev/null || true
+if command -v update-desktop-database > /dev/null 2>&1; then
+  update-desktop-database -q "${DATADIR}/applications" 2> /dev/null || true
 fi
 
 echo "Removed Omabinder binary, launcher entry, and icon from ${PREFIX}"

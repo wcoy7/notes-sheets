@@ -296,8 +296,12 @@ fn verify_private_dir(path: &Path) -> Result<(), String> {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn current_uid() -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
-    if let Some(home) = crate::platform::home_dir() {
-        if let Ok(meta) = std::fs::metadata(home) {
+    // Use the running process owner. `$HOME` can belong to another user in
+    // containers and CI, which made the staging-directory check fail closed
+    // against a directory this process had just created.
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(meta) = std::fs::metadata("/proc/self") {
             return Some(meta.uid());
         }
     }

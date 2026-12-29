@@ -59,7 +59,7 @@ omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
 
 *(Already added the plugin earlier? Run `git -C ~/.config/omarchy/plugins/io.github.wcoy7.omabinder pull` before Step 2.)*
 
-`bin/install` detects your architecture (`x86_64` or `aarch64`), downloads the matching release archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest), verifies the checksum, and installs:
+`bin/install` requires GitHub CLI (`gh`) so it can verify the release archive's build provenance attestation independently of `SHA256SUMS.txt`. If `gh` is missing, install it with `omarchy pkg add github-cli` and re-run the installer. The script detects your architecture (`x86_64` or `aarch64`), downloads the matching release archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest), verifies the GitHub attestation and checksum, and installs:
 
 | What | Where |
 | --- | --- |
@@ -82,7 +82,7 @@ rustc --version
 
 *(If Arch's packaged Rust is older than 1.99, install `rustup` via `omarchy pkg add rustup && rustup default stable`.)*
 
-2. Clone and build:
+1. Clone and build:
 
 ```sh
 git clone https://github.com/wcoy7/omabinder.git omabinder
@@ -130,7 +130,7 @@ Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and
 Omabinder checks GitHub Releases silently on startup and notifies you if a newer version is available.
 
 - **Check manually:** Open **File → Options & Theme → Updates** and click **Check for Updates** (or press `Ctrl+K` and run **Check for Updates**).
-- **Install from inside the app (Linux):** When an update is found, click **Download & Install**. Omabinder downloads the matching release archive (`x86_64` or `aarch64`), verifies its `SHA256SUMS.txt` checksum, atomically replaces the running binary, and prompts you to restart.
+- **Install from inside the app (Linux):** When an update is found, click **Download & Install**. Omabinder downloads the matching release archive (`x86_64` or `aarch64`), verifies the GitHub build provenance attestation with `gh` and the `SHA256SUMS.txt` checksum, atomically replaces the running binary, and prompts you to restart. In-app updates also require GitHub CLI (`github-cli`); the updater aborts if `gh` is missing or the attestation fails.
 - **Update from the terminal:** You can also pull the plugin and re-run `bin/install` at any time:
 
 ```sh
@@ -184,6 +184,7 @@ Pick **New → Note** to get a document beside your sheets, in the same folders 
 - **Autosave.** Changes are saved a moment after you stop typing, and when you switch notes.
 
 ### Formula Engine (75+ Functions)
+
 Full tokenizer, recursive-descent parser, cycle detection (`#CYCLE!`), relative/absolute reference shifting (`$A$1`, `$A1`, `A$1`), **interactive point mode** (navigate and select cell/range references with arrow keys while editing a formula), and all your favorite error messages (`#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`, `#ERROR!`).
 
 - **Math & Stats:** `SUM`, `SUMSQ`, `AVERAGE`/`AVG`, `MIN`, `MAX`, `PRODUCT`, `COUNT`, `COUNTA`, `COUNTBLANK`, `MEDIAN`, `MODE`, `RANK`, `STDEV`, `STDEV.P`, `VAR`, `SUMPRODUCT`, `ABS`, `SIGN`, `SQRT`, `POWER`, `MOD`, `INT`, `TRUNC`, `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `FLOOR`, `CEILING`, `PI`, `SIN`, `COS`, `TAN`, `EXP`, `LN`, `LOG10`, `LOG`, `LARGE`, `SMALL`, `RAND`, `RANDBETWEEN`
@@ -196,7 +197,9 @@ Full tokenizer, recursive-descent parser, cycle detection (`#CYCLE!`), relative/
 - **Info:** `ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISERROR`, `ISNA`, `ISLOGICAL`
 
 ### Modern Ribbon, Backstage, Themes & Radial Menu
+
 DevExpress-inspired workspace chrome that stays out of your way until you need it:
+
 - **Customizable Ribbon & Quick Access Toolbar (QAT):** Switch between **Full Ribbon**, **Icons Only**, and **Hidden** modes. Customize which commands appear on the ribbon and QAT.
 - **Tabs:** **File** (opens full-pane **Backstage View**), **Home**, **Insert**, **Formulas**, **Data**, and **View**.
 - **Backstage View:** Recent Sheets (with **New Sheet** and **New Report** actions), Templates, Import & Export, Cloud Sync, and Options & Theme.
@@ -206,7 +209,9 @@ DevExpress-inspired workspace chrome that stays out of your way until you need i
 - **Customizable Status Bar:** Live selection stats, Reports shortcut, Page Setup/Scaling indicator, view toggles, and zoom controls.
 
 ### Banded Report Writer Studio & SQL Editor
+
 Create new reports directly from the **New** menu (**Spreadsheet** or **Report** in the sidebar, QAT, Insert, and File tabs) or from Backstage **Recent Sheets → New Report**.
+
 - **3 Studio Modes:**
   - **Design:** Banded layout editor with `Report Header`, `Page Header`, `Group Header #1`, `Details`, `Group Footer #1`, `Report Footer`, and `Page Footer`.
   - **Preview:** Paginated print preview with live data, multi-level groups, subtotals, KPI summary cards, and **Portrait** / **Landscape** orientation.
@@ -216,13 +221,17 @@ Create new reports directly from the **New** menu (**Spreadsheet** or **Report**
 - **Import & Export:** Export reports to **printable HTML** (with vector/bar charts), save/load report definitions as `.json`, and best-effort import of OLE2 Crystal Reports (`.rpt`) files.
 
 ### External Database Connectors & Data Sources
+
 Bind sheets and reports directly to external data via the **Data Sources** dialog:
+
 - **Databases:** **SQLite**, **SQL Server**, **PostgreSQL**, **MySQL**, **ODBC**
 - **Web & Flat Files:** **REST / JSON / CSV** (URL or local file path)
 - **Workbook:** Active or named sheet
 
 ### Pro Grid Features, AutoFilter & Formatting
+
 TableView- and DevExpress-inspired data tools built right into the spreadsheet grid:
+
 - **Excel-Style AutoFilter:** Header dropdowns with **multi-column filtering**, sorting, and clear/reset controls.
 - **Row Grouping & Summaries:** Group rows by column(s), collapse/expand groups, and view per-column footer summaries.
 - **Excel Data Types & Input Helpers:** Choice dropdown menus and a built-in **calendar date picker**.
@@ -231,6 +240,7 @@ TableView- and DevExpress-inspired data tools built right into the spreadsheet g
 - **Page Setup & Printing:** Page scaling, orientation, **print area**, and full-screen **Print Preview**.
 
 ### 14 Editable Templates (Because Starting From A1 Is Scary)
+
 Open the **Templates** gallery at the bottom of the sidebar or from Backstage. Click any card to spin up a new sheet, click **Edit** to customize its defaults right in the grid (categories, budget amounts, formulas, colors, charts), hit **Save Current as Template** to save your own, or click **Restore Defaults** to reset.
 
 | Category | Templates |
@@ -240,6 +250,7 @@ Open the **Templates** gallery at the bottom of the sidebar or from Backstage. C
 | **Personal** | **Recipes** *(live servings scaler!)*, **Trip Planner** *(Lisbon in April)*, **Habit Tracker** *(7-day grid)*, **Fitness & Macros** |
 
 ### Live GPU-Rendered Charts
+
 Charts pull directly from evaluated formula values—change a cell, watch the chart react in real time. Click the chart type pill to cycle through:
 
 - **Donut** — Smooth vector ring chart with hollow total and percentage legend.
@@ -250,6 +261,7 @@ Charts pull directly from evaluated formula values—change a cell, watch the ch
 - **Share** — Proportional multi-color breakdown bar with % legend.
 
 ### File Imports & Exports
+
 - **Excel (`.xlsx` / `.xls`):** Native import via `calamine` (pure Rust).
 - **Apple Numbers (`.numbers`):** Built-in `.numbers` parser.
 - **QFX / OFX Bank Import:** Pure-Rust parser for both OFX 1.x SGML and OFX 2.x XML—auto-sorts chronologically, decodes HTML entities, auto-guesses categories, skips duplicates on re-import, and wires live running balance formulas (`=H{prev}-F{row}+G{row}`).
@@ -257,13 +269,16 @@ Charts pull directly from evaluated formula values—change a cell, watch the ch
 - **HTML & JSON (Reports):** Export printable HTML reports or save report definitions as `.json`.
 
 ### Folders, Smart Folders & Cloud Folder Sync
+
 Organize sheets like notes and keep them synced without proprietary lock-in:
+
 - Click the **New Folder** icon in the sidebar header.
 - Toggle **Make into Smart Folder** to dynamically collect sheets matching a keyword, tag, or cell value.
 - Move sheets between folders from the **`•••`** menu. Deleting a folder safely leaves your sheets in **All Sheets**.
 - **Local-First Folder Sync:** 3-way FNV-1a sync with a background worker that auto-detects **Nextcloud**, **Syncthing** (`~/Sync`), **Dropbox**, **pCloud**, **MEGA**, **OneDrive**, **Google Drive**, and **Proton Drive** folders from the sidebar Sync menu or Backstage.
 
 ### Keyboard Shortcuts
+
 | Shortcut | Action |
 | --- | --- |
 | `Arrow` / `Shift+Arrow` | Move / extend selection *(or navigate refs in formula point mode)* |
@@ -300,6 +315,7 @@ Debug builds can render PNG snapshots of built-in scenes without opening a windo
 ```
 
 Available scenes:
+
 - **Core & Templates:** `lisbon`, `budget`, `biweekly`, `checkbook`, `charts`, `formula`, `range`, `new-folder`, `templates`, `template-edit`, `sync-menu`
 - **Ribbon & Customization:** `ribbon-icons`, `ribbon-hidden`, `ribbon-menu`, `ribbon-insert`, `ribbon-view`, `ribbon-data`, `ribbon-data-filter`, `customize-ribbon`, `customize-qat`
 - **Data Grid & Print:** `data-autofilter`, `data-grouped`, `date-picker`, `grid-pro`, `col-chooser`, `page-setup`, `print-preview`

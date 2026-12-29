@@ -56,6 +56,7 @@ Run `omabinder` headlessly from any agent:
 ## Community Online Templates
 
 Community templates live on the `templates` branch (`https://github.com/wcoy7/omabinder/tree/templates`):
+
 - Add a `.md` or `.json` file under `templates/`.
 - Register it in `index.json` (`id`, `name`, `category`, `author`, `kind`, `description`, `file`).
 - Open a PR targeting the `templates` branch.

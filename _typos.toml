@@ -1,2 +1,11 @@
 [files]
-extend-exclude = [".git/", ".claude/", ".agents/", "target/", "Cargo.lock"]
+extend-exclude = [".git/", ".claude/", ".agents/", "target/", "Cargo.lock", "src/spell.rs"]
+
+[default.extend-words]
+AVERAGEIFS = "AVERAGEIFS"
+IIF = "IIF"
+
+[default.extend-identifiers]
+fnd = "fnd"
+thex = "thex"
+thr = "thr"

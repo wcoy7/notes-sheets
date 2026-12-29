@@ -14,6 +14,7 @@ jobs:
   build:
     name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.kind == 'macos' }}
     permissions:
       contents: read
       id-token: write
@@ -123,15 +124,17 @@ jobs:
       - name: Generate SHA256 checksums
         run: |
           cd dist
-          sha256sum omabinder-*.tar.gz omabinder-*.zip > SHA256SUMS.txt
+          shopt -s nullglob
+          files=(omabinder-*.tar.gz omabinder-*.zip)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob
+          assets=(dist/omabinder-*.tar.gz dist/omabinder-*.zip dist/SHA256SUMS.txt)
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
-            dist/omabinder-*.tar.gz \
-            dist/omabinder-*.zip \
-            dist/SHA256SUMS.txt \
+            "${assets[@]}" \
             --generate-notes

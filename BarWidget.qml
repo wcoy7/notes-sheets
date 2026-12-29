@@ -10,7 +10,7 @@ Item {
   readonly property string label: root.setting("label", "Omabinder")
   readonly property string tooltip: root.setting("tooltip", "Open Omabinder")
   readonly property string clickCommand: root.setting("onClick", "omabinder")
-  readonly property bool showIcon: root.settingBool("showIcon", true)
+  readonly property bool showIcon: root.setting("showIcon", "true") !== "false"
   readonly property bool vertical: root.bar ? root.bar.vertical === true : false
   readonly property int barSize: root.bar ? Number(root.bar.barSize) : 26
   readonly property int iconSize: Math.max(14, root.barSize - 6)
@@ -19,11 +19,6 @@ Item {
   function setting(key: string, fallback: string): string {
     const value = root.settings ? root.settings[key] : undefined
     return value === undefined || value === null ? fallback : String(value)
-  }
-
-  function settingBool(key: string, fallback: bool): bool {
-    const value = root.settings ? root.settings[key] : undefined
-    return value === undefined || value === null ? fallback : Boolean(value)
   }
 
   implicitWidth: root.vertical ? root.barSize : (root.iconVisible ? root.iconSize + 10 : labelText.implicitWidth + 15)

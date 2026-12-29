@@ -59,7 +59,7 @@ omarchy plugin add https://github.com/wcoy7/omabinder.git --enable
 
 *(Already added the plugin earlier? Run `git -C ~/.config/omarchy/plugins/io.github.wcoy7.omabinder pull` before Step 2.)*
 
-`bin/install` detects your architecture (`x86_64` or `aarch64`), downloads the matching release archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest), verifies the checksum, and installs:
+`bin/install` requires GitHub CLI (`gh`) so it can verify the release archive's build provenance attestation independently of `SHA256SUMS.txt`. If `gh` is missing, install it with `omarchy pkg add github-cli` and re-run the installer. The script detects your architecture (`x86_64` or `aarch64`), downloads the matching release archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/wcoy7/omabinder/releases/latest), verifies the GitHub attestation and checksum, and installs:
 
 | What | Where |
 | --- | --- |
@@ -130,7 +130,7 @@ Run the plugin checks with `bin/test` and format QML, bash, `manifest.json`, and
 Omabinder checks GitHub Releases silently on startup and notifies you if a newer version is available.
 
 - **Check manually:** Open **File → Options & Theme → Updates** and click **Check for Updates** (or press `Ctrl+K` and run **Check for Updates**).
-- **Install from inside the app (Linux):** When an update is found, click **Download & Install**. Omabinder downloads the matching release archive (`x86_64` or `aarch64`), verifies its `SHA256SUMS.txt` checksum, atomically replaces the running binary, and prompts you to restart.
+- **Install from inside the app (Linux):** When an update is found, click **Download & Install**. Omabinder downloads the matching release archive (`x86_64` or `aarch64`), verifies the GitHub build provenance attestation with `gh` and the `SHA256SUMS.txt` checksum, atomically replaces the running binary, and prompts you to restart. In-app updates also require GitHub CLI (`github-cli`); the updater aborts if `gh` is missing or the attestation fails.
 - **Update from the terminal:** You can also pull the plugin and re-run `bin/install` at any time:
 
 ```sh

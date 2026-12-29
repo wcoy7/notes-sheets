@@ -2,6 +2,15 @@
 
 All notable changes to Omabinder are documented in this file.
 
+## [Unreleased]
+
+### Security
+- **Fail-closed install provenance:** `bin/install` now requires GitHub CLI (`gh`) and always verifies `gh attestation verify` before installing a release binary. The `OMABINDER_ALLOW_UNATTESTED` digest-only fallback is removed, matching the in-app updater.
+
+### Fixed
+- **Staging directory owner check:** `src/updater.rs` compares the staging directory against the running process UID instead of `$HOME`'s owner, so private update staging works in containers and CI.
+- **Plugin CI shellcheck:** `bin/test`, `bin/format`, and `bin/install` satisfy ShellCheck style and info rules used by Plugin CI.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

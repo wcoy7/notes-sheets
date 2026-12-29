@@ -12,7 +12,7 @@ All notable changes to Omabinder are documented in this file.
 
 - **Staging directory owner check:** `src/updater.rs` compares the staging directory against the running process UID instead of `$HOME`'s owner, so private update staging works in containers and CI.
 - **Plugin CI shellcheck:** `bin/test`, `bin/format`, and `bin/install` satisfy ShellCheck style and info rules used by Plugin CI.
-- **Plugin CI markdown and spelling:** Markdown files satisfy markdownlint, `wrangler.toml` matches `.editorconfig` indent, and `_typos.toml` allows intentional identifiers so Plugin CI can finish after the ShellCheck gate.
+- **Plugin CI markdown and spelling:** Markdown files satisfy markdownlint, `wrangler.toml` matches `.editorconfig` indent, `_typos.toml` allows intentional identifiers, and `.editorconfig-checker.json` restores the `src/` exclude that editorconfig-checker 4 no longer reads from `.ecrc`.
 
 ## [0.10.0] - 2026-12-28
 

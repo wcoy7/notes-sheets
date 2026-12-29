@@ -34,6 +34,74 @@ impl AppState {
         if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
             board.delete_card(id);
         }
+        if self.kanban_selected_id == Some(id) {
+            self.kanban_selected_id = None;
+            self.kanban_edit_title = TextEdit::new("");
+            self.kanban_edit_due = TextEdit::new("");
+        }
+        self.persist();
+    }
+
+    pub fn kanban_select_card(&mut self, id: u64) {
+        let info = self
+            .workbook
+            .active()
+            .kanban
+            .as_ref()
+            .and_then(|b| b.cards.iter().find(|c| c.id == id))
+            .map(|c| (c.title.clone(), c.due.clone()));
+        if let Some((title, due)) = info {
+            self.kanban_selected_id = Some(id);
+            self.kanban_edit_title = TextEdit::new(&title);
+            self.kanban_edit_due = TextEdit::new(&due);
+        }
+    }
+
+    pub fn kanban_save_selected(&mut self) {
+        let Some(id) = self.kanban_selected_id else { return };
+        let title = self.kanban_edit_title.text.trim().to_string();
+        let due = self.kanban_edit_due.text.trim().to_string();
+        if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
+            board.update_card(id, title, due);
+        }
+        self.status_toast = Some("Saved task card.".into());
+        self.persist();
+    }
+
+    pub fn kanban_cycle_color(&mut self, id: u64) {
+        if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
+            board.cycle_color(id);
+        }
+        self.persist();
+    }
+
+    /// Cycles a card's assignee through `Unassigned → Me → active Live Share peers`.
+    pub fn kanban_cycle_assignee(&mut self, id: u64) {
+        let mut people = Vec::new();
+        let my_name = self.collab.display_name.trim().to_string();
+        if !my_name.is_empty() {
+            people.push(my_name);
+        }
+        let mut peer_names: Vec<String> = self
+            .collab
+            .peers
+            .values()
+            .map(|p| p.name.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .collect();
+        peer_names.sort();
+        people.extend(peer_names);
+        if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
+            board.cycle_assignee(id, &people);
+            if let Some(c) = board.cards.iter().find(|c| c.id == id) {
+                let label = if c.assignee.is_empty() {
+                    "Unassigned".to_string()
+                } else {
+                    c.assignee.clone()
+                };
+                self.status_toast = Some(format!("Assigned to: {label}"));
+            }
+        }
         self.persist();
     }
 

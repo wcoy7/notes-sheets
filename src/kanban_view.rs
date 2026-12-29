@@ -43,13 +43,56 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
 
         for card in board.cards.iter().filter(|c| c.status == st) {
             let cid = card.id;
-            let mut actions = row().gap(4.0).items_center();
+            let selected = s.kanban_selected_id == Some(cid);
+            let accent_opt = card.color.accent_rgb().map(Color::srgb);
+            let mut actions = row().gap(3.0).items_center();
+            actions = actions.child(
+                el()
+                    .key(format!("kb-colbtn-{cid}"))
+                    .h(20.0)
+                    .px(5.0)
+                    .center()
+                    .radius(4.0)
+                    .hover(c_hover())
+                    .label(format!("Color: {} (click to cycle)", card.color.label()))
+                    .on_press(move |s: &mut AppState| s.kanban_cycle_color(cid))
+                    .child(
+                        text("●")
+                            .font(ui_style(10.5, 700.0, false, false))
+                            .color(accent_opt.unwrap_or_else(c_text_muted)),
+                    ),
+            );
+            actions = actions.child(
+                el()
+                    .key(format!("kb-assign-{cid}"))
+                    .h(20.0)
+                    .px(5.0)
+                    .center()
+                    .radius(4.0)
+                    .hover(c_hover())
+                    .label("Assign to self or Live Share peer")
+                    .on_press(move |s: &mut AppState| s.kanban_cycle_assignee(cid))
+                    .child(text("@").font(ui_style(10.5, 700.0, false, false)).color(c_text_secondary())),
+            );
+            actions = actions.child(
+                el()
+                    .key(format!("kb-edit-{cid}"))
+                    .h(20.0)
+                    .px(5.0)
+                    .center()
+                    .radius(4.0)
+                    .fill(if selected { c_accent_pill() } else { Color::TRANSPARENT })
+                    .hover(c_hover())
+                    .label("Edit card")
+                    .on_press(move |s: &mut AppState| s.kanban_select_card(cid))
+                    .child(text("✎").font(ui_style(10.5, 650.0, false, false)).color(c_text_primary())),
+            );
             if st != KanbanStatus::Todo {
                 actions = actions.child(
                     el()
                         .key(format!("kb-left-{cid}"))
                         .h(20.0)
-                        .px(6.0)
+                        .px(5.0)
                         .center()
                         .radius(4.0)
                         .fill(c_hover())
@@ -62,7 +105,7 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
                     el()
                         .key(format!("kb-right-{cid}"))
                         .h(20.0)
-                        .px(6.0)
+                        .px(5.0)
                         .center()
                         .radius(4.0)
                         .fill(c_accent_pill())
@@ -74,7 +117,7 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
                 el()
                     .key(format!("kb-del-{cid}"))
                     .h(20.0)
-                    .px(6.0)
+                    .px(5.0)
                     .center()
                     .radius(4.0)
                     .hover(c_hover())
@@ -82,6 +125,11 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
                     .child(text("×").font(ui_style(11.0, 650.0, false, false)).color(c_text_muted())),
             );
 
+            let border_color = if selected {
+                c_accent()
+            } else {
+                accent_opt.unwrap_or_else(c_border)
+            };
             let mut card_ui = col()
                 .key(format!("kb-card-{cid}"))
                 .w_full()
@@ -89,18 +137,41 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
                 .gap(6.0)
                 .radius(8.0)
                 .fill(c_canvas_bg())
-                .border(1.0, c_border())
+                .border_sides(
+                    [1.0, 1.0, 1.0, if accent_opt.is_some() { 4.0 } else { 1.0 }],
+                    border_color,
+                )
+                .on_press(move |s: &mut AppState| s.kanban_select_card(cid))
                 .child(
                     text(card.title.clone())
                         .font(ui_style(12.5, 550.0, false, false))
                         .color(c_text_primary()),
                 );
-            if !card.due.trim().is_empty() {
-                card_ui = card_ui.child(
-                    text(format!("Due: {}", card.due))
-                        .font(ui_style(10.4, 500.0, false, true))
-                        .color(c_accent_text()),
-                );
+            if !card.due.trim().is_empty() || !card.assignee.trim().is_empty() {
+                let mut meta = row().w_full().gap(6.0).items_center();
+                if !card.due.trim().is_empty() {
+                    meta = meta.child(
+                        text(format!("Due: {}", card.due))
+                            .font(ui_style(10.4, 500.0, false, true))
+                            .color(c_accent_text()),
+                    );
+                }
+                if !card.assignee.trim().is_empty() {
+                    let badge_color = Color::srgb(crate::collab::color_for_user(&card.assignee));
+                    meta = meta.child(
+                        el()
+                            .px(6.0)
+                            .py(2.0)
+                            .radius(4.0)
+                            .fill(badge_color)
+                            .child(
+                                text(format!("@{}", card.assignee))
+                                    .font(ui_style(9.6, 700.0, false, false))
+                                    .color(Color::srgb(0xFFFFFF)),
+                            ),
+                    );
+                }
+                card_ui = card_ui.child(meta);
             }
             card_ui = card_ui.child(row().w_full().justify_end().child(actions));
             cards_col = cards_col.child(card_ui);
@@ -213,6 +284,74 @@ fn kanban_ribbon(s: &AppState) -> El {
                     ribbon_large_btn("rb-kb-add", &icons::COMPOSE, "Add Task", false)
                         .on_press(|s: &mut AppState| s.kanban_add_card(KanbanStatus::Todo)),
                 ),
+        ))
+        .child(ribbon_group(
+            "Edit Selected",
+            if let Some(sel_id) = s.kanban_selected_id {
+                row()
+                    .gap(5.0)
+                    .items_center()
+                    .child(
+                        row()
+                            .w(165.0)
+                            .h(28.0)
+                            .px(8.0)
+                            .items_center()
+                            .radius(6.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .child(
+                                text_input(&s.kanban_edit_title, ui_style(11.6, 450.0, false, false))
+                                    .key("kanban-edit-title")
+                                    .single_line()
+                                    .w_full()
+                                    .color(c_text_primary())
+                                    .placeholder("Card title…", c_text_muted())
+                                    .label("Selected card title")
+                                    .on_edit(|s: &mut AppState| &mut s.kanban_edit_title)
+                                    .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.kanban_save_selected()),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .w(96.0)
+                            .h(28.0)
+                            .px(7.0)
+                            .items_center()
+                            .radius(6.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .child(
+                                text_input(&s.kanban_edit_due, ui_style(11.2, 450.0, false, true))
+                                    .key("kanban-edit-due")
+                                    .single_line()
+                                    .w_full()
+                                    .color(c_text_primary())
+                                    .placeholder("YYYY-MM-DD", c_text_muted())
+                                    .label("Due date")
+                                    .on_edit(|s: &mut AppState| &mut s.kanban_edit_due)
+                                    .on_submit(|s: &mut AppState, _tx: &mut rune::Tx| s.kanban_save_selected()),
+                            ),
+                    )
+                    .child(
+                        ribbon_small_btn("rb-kb-save", &icons::SAVE, "Save", false)
+                            .on_press(|s: &mut AppState| s.kanban_save_selected()),
+                    )
+                    .child(
+                        ribbon_small_btn("rb-kb-color", &icons::PALETTE, "Color", false)
+                            .on_press(move |s: &mut AppState| s.kanban_cycle_color(sel_id)),
+                    )
+                    .child(
+                        ribbon_small_btn("rb-kb-assign", &icons::CHECK_CIRCLE, "Assign", false)
+                            .on_press(move |s: &mut AppState| s.kanban_cycle_assignee(sel_id)),
+                    )
+            } else {
+                row().items_center().child(
+                    text("Click a card to edit, color, or assign")
+                        .font(ui_style(11.0, 450.0, false, false))
+                        .color(c_text_muted()),
+                )
+            },
         ))
         .child(ribbon_group(
             "Export",

@@ -4,6 +4,17 @@ All notable changes to Omabinder are documented in this file.
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-29
+
+### Added
+
+- **Kanban card editor & metadata:** Rich summary editor, due date + follow-up date fields, 6-color flags (`Urgent`, `High`, `Follow Up`, `Ready`, `Info`, `Review`), card accent colors, Live Share `@assignee` badges, and clickable cross-document links (`↗`) integrated with `[[wiki links]]` backlinks.
+
+### Fixed
+
+- **Omarchy bar widget icon:** Fixed `BarWidget.qml` `showIcon` setting lookup so `Plugin CI` passes and the Omabinder icon renders by default.
+- **Release publishing:** Added `if: always()` on `Publish GitHub Release` in `.github/workflows/release.yml` so Linux & Windows releases publish even when GitHub's macOS hosted runners time out.
+
 ### Security
 
 - **Fail-closed install provenance:** `bin/install` now requires GitHub CLI (`gh`) and always verifies `gh attestation verify` before installing a release binary. The `OMABINDER_ALLOW_UNATTESTED` digest-only fallback is removed, matching the in-app updater.

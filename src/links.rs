@@ -43,6 +43,11 @@ fn sheet_searchable_text(sheet: &Sheet) -> String {
         for c in &kb.cards {
             buf.push_str(&c.title);
             buf.push(' ');
+            buf.push_str(&c.summary);
+            buf.push(' ');
+            if !c.linked_doc_title.is_empty() {
+                buf.push_str(&format!("[[{}]] ", c.linked_doc_title));
+            }
         }
     } else if let Some(cal) = &sheet.calendar {
         for ev in &cal.events {

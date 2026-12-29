@@ -37,7 +37,9 @@ impl AppState {
         if self.kanban_selected_id == Some(id) {
             self.kanban_selected_id = None;
             self.kanban_edit_title = TextEdit::new("");
+            self.kanban_edit_summary = TextEdit::new("");
             self.kanban_edit_due = TextEdit::new("");
+            self.kanban_edit_follow_up = TextEdit::new("");
         }
         self.persist();
     }
@@ -49,20 +51,24 @@ impl AppState {
             .kanban
             .as_ref()
             .and_then(|b| b.cards.iter().find(|c| c.id == id))
-            .map(|c| (c.title.clone(), c.due.clone()));
-        if let Some((title, due)) = info {
+            .map(|c| (c.title.clone(), c.summary.clone(), c.due.clone(), c.follow_up.clone()));
+        if let Some((title, summary, due, follow_up)) = info {
             self.kanban_selected_id = Some(id);
             self.kanban_edit_title = TextEdit::new(&title);
+            self.kanban_edit_summary = TextEdit::new(&summary);
             self.kanban_edit_due = TextEdit::new(&due);
+            self.kanban_edit_follow_up = TextEdit::new(&follow_up);
         }
     }
 
     pub fn kanban_save_selected(&mut self) {
         let Some(id) = self.kanban_selected_id else { return };
         let title = self.kanban_edit_title.text.trim().to_string();
+        let summary = self.kanban_edit_summary.text.clone();
         let due = self.kanban_edit_due.text.trim().to_string();
+        let follow_up = self.kanban_edit_follow_up.text.trim().to_string();
         if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
-            board.update_card(id, title, due);
+            board.update_card_details(id, title, summary, due, follow_up);
         }
         self.status_toast = Some("Saved task card.".into());
         self.persist();
@@ -73,6 +79,50 @@ impl AppState {
             board.cycle_color(id);
         }
         self.persist();
+    }
+
+    pub fn kanban_cycle_flag(&mut self, id: u64) {
+        if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
+            board.cycle_flag(id);
+            if let Some(c) = board.cards.iter().find(|c| c.id == id) {
+                self.status_toast = Some(format!("Flag: {}", c.flag.label()));
+            }
+        }
+        self.persist();
+    }
+
+    /// Cycles a card's linked document across all other binder items (Notes, Sheets, Decks, etc.).
+    pub fn kanban_cycle_linked_doc(&mut self, id: u64) {
+        let current_id = self.workbook.active().id;
+        let docs: Vec<(u64, String)> = self
+            .workbook
+            .sheets
+            .iter()
+            .filter(|s| s.id != current_id)
+            .map(|s| (s.id, s.title.clone()))
+            .collect();
+        if let Some(board) = self.workbook.active_mut().kanban.as_mut() {
+            board.cycle_linked_doc(id, &docs);
+            if let Some(c) = board.cards.iter().find(|c| c.id == id) {
+                let msg = if c.linked_doc_title.is_empty() {
+                    "Unlinked document.".to_string()
+                } else {
+                    format!("Linked to: {}", c.linked_doc_title)
+                };
+                self.status_toast = Some(msg);
+            }
+        }
+        self.persist();
+    }
+
+    /// Opens the binder document linked from a Kanban card.
+    pub fn kanban_open_linked_doc(&mut self, doc_id: u64) {
+        if self.workbook.sheets.iter().any(|s| s.id == doc_id) {
+            self.workbook.active_id = doc_id;
+            self.sync_editors_from_active();
+        } else {
+            self.status_toast = Some("Linked document no longer exists.".into());
+        }
     }
 
     /// Cycles a card's assignee through `Unassigned → Me → active Live Share peers`.

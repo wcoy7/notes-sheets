@@ -64,6 +64,34 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
             );
             actions = actions.child(
                 el()
+                    .key(format!("kb-flag-{cid}"))
+                    .h(20.0)
+                    .px(5.0)
+                    .center()
+                    .radius(4.0)
+                    .hover(c_hover())
+                    .label(format!("Flag: {} (click to cycle)", card.flag.label()))
+                    .on_press(move |s: &mut AppState| s.kanban_cycle_flag(cid))
+                    .child(
+                        text("⚑")
+                            .font(ui_style(10.5, 700.0, false, false))
+                            .color(card.flag.rgb().map(Color::srgb).unwrap_or_else(c_text_muted)),
+                    ),
+            );
+            actions = actions.child(
+                el()
+                    .key(format!("kb-link-{cid}"))
+                    .h(20.0)
+                    .px(5.0)
+                    .center()
+                    .radius(4.0)
+                    .hover(c_hover())
+                    .label("Link to another binder document")
+                    .on_press(move |s: &mut AppState| s.kanban_cycle_linked_doc(cid))
+                    .child(text("↗").font(ui_style(10.5, 700.0, false, false)).color(c_text_secondary())),
+            );
+            actions = actions.child(
+                el()
                     .key(format!("kb-assign-{cid}"))
                     .h(20.0)
                     .px(5.0)
@@ -144,16 +172,49 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
                 .on_press(move |s: &mut AppState| s.kanban_select_card(cid))
                 .child(
                     text(card.title.clone())
-                        .font(ui_style(12.5, 550.0, false, false))
+                        .font(ui_style(12.5, 600.0, false, false))
                         .color(c_text_primary()),
                 );
-            if !card.due.trim().is_empty() || !card.assignee.trim().is_empty() {
-                let mut meta = row().w_full().gap(6.0).items_center();
+            if !card.summary.trim().is_empty() {
+                card_ui = card_ui.child(
+                    text(card.summary.trim().to_string())
+                        .font(ui_style(11.0, 400.0, false, false))
+                        .color(c_text_secondary()),
+                );
+            }
+            let has_meta = !card.due.trim().is_empty()
+                || !card.follow_up.trim().is_empty()
+                || !card.assignee.trim().is_empty()
+                || card.flag.rgb().is_some()
+                || card.linked_doc_id.is_some();
+            if has_meta {
+                let mut meta = row().w_full().gap(5.0).items_center().wrap();
+                if let Some(frgb) = card.flag.rgb() {
+                    meta = meta.child(
+                        el()
+                            .px(6.0)
+                            .py(2.0)
+                            .radius(4.0)
+                            .fill(Color::srgb(frgb))
+                            .child(
+                                text(format!("⚑ {}", card.flag.label()))
+                                    .font(ui_style(9.4, 700.0, false, false))
+                                    .color(Color::srgb(0xFFFFFF)),
+                            ),
+                    );
+                }
                 if !card.due.trim().is_empty() {
                     meta = meta.child(
                         text(format!("Due: {}", card.due))
-                            .font(ui_style(10.4, 500.0, false, true))
+                            .font(ui_style(10.0, 500.0, false, true))
                             .color(c_accent_text()),
+                    );
+                }
+                if !card.follow_up.trim().is_empty() {
+                    meta = meta.child(
+                        text(format!("Follow-up: {}", card.follow_up))
+                            .font(ui_style(10.0, 500.0, false, true))
+                            .color(c_text_secondary()),
                     );
                 }
                 if !card.assignee.trim().is_empty() {
@@ -168,6 +229,28 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
                                 text(format!("@{}", card.assignee))
                                     .font(ui_style(9.6, 700.0, false, false))
                                     .color(Color::srgb(0xFFFFFF)),
+                            ),
+                    );
+                }
+                if let Some(doc_id) = card.linked_doc_id {
+                    let dtitle = if card.linked_doc_title.is_empty() {
+                        "Linked doc".to_string()
+                    } else {
+                        card.linked_doc_title.clone()
+                    };
+                    meta = meta.child(
+                        el()
+                            .key(format!("kb-open-doc-{cid}"))
+                            .px(6.0)
+                            .py(2.0)
+                            .radius(4.0)
+                            .fill(c_accent_pill())
+                            .hover(c_hover())
+                            .on_press(move |s: &mut AppState| s.kanban_open_linked_doc(doc_id))
+                            .child(
+                                text(format!("↗ {dtitle}"))
+                                    .font(ui_style(9.6, 650.0, false, false))
+                                    .color(c_accent_text()),
                             ),
                     );
                 }
@@ -238,7 +321,141 @@ pub(super) fn kanban_pane(s: &AppState) -> El {
             .color(c_chrome_text()),
         );
 
-    pane.child(cols_row).child(status_bar)
+    if let Some(sel_id) = s.kanban_selected_id {
+        let editor_bar = col()
+            .key("kanban-card-editor")
+            .w_full()
+            .px(18.0)
+            .py(10.0)
+            .gap(6.0)
+            .fill(c_ribbon_bg())
+            .border_sides([1.0, 0.0, 0.0, 0.0], c_border())
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .items_center()
+                    .child(
+                        row()
+                            .grow(1.0)
+                            .h(28.0)
+                            .px(8.0)
+                            .items_center()
+                            .radius(6.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .child(
+                                text_input(&s.kanban_edit_title, ui_style(12.0, 600.0, false, false))
+                                    .key("kb-ed-title-bottom")
+                                    .single_line()
+                                    .w_full()
+                                    .color(c_text_primary())
+                                    .placeholder("Card title…", c_text_muted())
+                                    .label("Card title")
+                                    .on_edit(|s: &mut AppState| &mut s.kanban_edit_title),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .w(118.0)
+                            .h(28.0)
+                            .px(8.0)
+                            .items_center()
+                            .radius(6.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .child(
+                                text_input(&s.kanban_edit_due, ui_style(11.2, 450.0, false, true))
+                                    .key("kb-ed-due-bottom")
+                                    .single_line()
+                                    .w_full()
+                                    .color(c_text_primary())
+                                    .placeholder("Due YYYY-MM-DD", c_text_muted())
+                                    .label("Due date")
+                                    .on_edit(|s: &mut AppState| &mut s.kanban_edit_due),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .w(128.0)
+                            .h(28.0)
+                            .px(8.0)
+                            .items_center()
+                            .radius(6.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .child(
+                                text_input(&s.kanban_edit_follow_up, ui_style(11.2, 450.0, false, true))
+                                    .key("kb-ed-followup-bottom")
+                                    .single_line()
+                                    .w_full()
+                                    .color(c_text_primary())
+                                    .placeholder("Follow-up date", c_text_muted())
+                                    .label("Follow-up date")
+                                    .on_edit(|s: &mut AppState| &mut s.kanban_edit_follow_up),
+                            ),
+                    )
+                    .child(
+                        el()
+                            .key("kb-ed-flag")
+                            .h(26.0)
+                            .px(9.0)
+                            .center()
+                            .radius(5.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .on_press(move |s: &mut AppState| s.kanban_cycle_flag(sel_id))
+                            .child(text("⚑ Flag").font(ui_style(11.0, 600.0, false, false)).color(c_text_primary())),
+                    )
+                    .child(
+                        el()
+                            .key("kb-ed-link")
+                            .h(26.0)
+                            .px(9.0)
+                            .center()
+                            .radius(5.0)
+                            .fill(c_canvas_bg())
+                            .border(1.0, c_border())
+                            .on_press(move |s: &mut AppState| s.kanban_cycle_linked_doc(sel_id))
+                            .child(text("↗ Link Doc").font(ui_style(11.0, 600.0, false, false)).color(c_text_primary())),
+                    )
+                    .child(
+                        el()
+                            .key("kb-ed-save")
+                            .h(26.0)
+                            .px(12.0)
+                            .center()
+                            .radius(5.0)
+                            .fill(c_accent_pill())
+                            .on_press(|s: &mut AppState| s.kanban_save_selected())
+                            .child(text("Save").font(ui_style(11.2, 650.0, false, false)).color(c_accent_text())),
+                    ),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .h(54.0)
+                    .px(10.0)
+                    .py(6.0)
+                    .radius(6.0)
+                    .fill(c_canvas_bg())
+                    .border(1.0, c_border())
+                    .child(
+                        text_input(&s.kanban_edit_summary, ui_style(11.8, 400.0, false, false))
+                            .key("kb-ed-summary")
+                            .w_full()
+                            .h_full()
+                            .color(c_text_primary())
+                            .placeholder("Summary / rich notes (Markdown supported, e.g. [[Note Title]])…", c_text_muted())
+                            .label("Card summary")
+                            .on_edit(|s: &mut AppState| &mut s.kanban_edit_summary),
+                    ),
+            );
+        pane = pane.child(cols_row).child(editor_bar).child(status_bar);
+    } else {
+        pane = pane.child(cols_row).child(status_bar);
+    }
+    pane
 }
 
 fn kanban_ribbon(s: &AppState) -> El {
